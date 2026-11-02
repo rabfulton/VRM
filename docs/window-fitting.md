@@ -28,7 +28,8 @@ breathing with each gesture. Clip switches preserve the viewport; live expansion
 uses 64-pixel steps to avoid reallocating render surfaces for small spring changes.
 During [horizontal walking](locomotion.md), the renderer fits the gait/turn envelope
 once and holds the viewport size throughout travel. X11 then moves that fixed-size
-window; Wayland moves its viewport inside the output canvas. Normal idle fitting
+window, compensating presentation and input when a window manager limits offscreen
+placement; Wayland moves its viewport inside or outside the output canvas. Normal idle fitting
 resumes after stopping.
 
 Window dimensions are limited by the monitor workarea

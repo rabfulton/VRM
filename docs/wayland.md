@@ -33,6 +33,12 @@ zooms. Native frame callbacks pace presentation while IPC and simulation continu
 when a frame is unavailable. Hidden avatars retain an empty transparent surface
 and do not request ongoing frames.
 
+Absolute [MCP walks](locomotion.md) may position the avatar outside the output
+canvas, including fully offscreen. Scripted X placement survives idle fitting
+and output reconfiguration; ordinary pointer dragging retains the reachable-edge
+guard. [Runtime suspension](runtime-power.md) additionally stops simulation and
+rendering while keeping platform events and IPC responsive.
+
 Right-click opens a renderer-owned `xdg_popup` associated with the layer surface,
 using the actual Wayland button serial and pointer location. It draws the same
 avatar-coloured [radial gems](gem-menu.md), palette choices and paginated actions

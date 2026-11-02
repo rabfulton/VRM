@@ -1,4 +1,4 @@
-"""Qt adapter for the local avatar library; copying and ZIP work stay off the UI thread."""
+"""Qt avatar library adapter; imports, ZIP work and removal stay off the UI thread."""
 from pathlib import Path
 import threading
 import zipfile
@@ -16,6 +16,7 @@ class AvatarLibrary(QObject):
     changed = Signal()
     featuredChanged = Signal()
     imported = Signal(str)
+    removed = Signal(str, str)
     _finished = Signal(object, str)
 
     def __init__(self, parent=None, *, root=None):
@@ -82,7 +83,7 @@ class AvatarLibrary(QObject):
                 result, error = task(), ''
             except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
                     RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
-                result, error = None, str(exc) or 'Could not import this avatar.'
+                result, error = None, str(exc) or 'Could not update the avatar library.'
             if not self._closing:
                 self._finished.emit(result, error)
 
@@ -124,6 +125,14 @@ class AvatarLibrary(QObject):
             self._status = ''
             self.changed.emit()
 
+    @Slot(str)
+    def remove(self, identity):
+        if self._busy or self._closing:
+            return
+        self._choices = []
+        self._archive = None
+        self._run(lambda: self._store.remove(identity), 'Removing avatar…')
+
     @Slot(object, str)
     def _complete(self, result, error):
         if self._closing:
@@ -133,6 +142,11 @@ class AvatarLibrary(QObject):
         if error:
             self._status = ''
             self.changed.emit()
+        elif 'removed' in result:
+            self._installed = self._store.entries()
+            self._status = 'Removed from My avatars'
+            self.changed.emit()
+            self.removed.emit(result['removed'], result['path'])
         elif 'choices' in result:
             self._choices = result['choices']
             if len(self._choices) == 1:

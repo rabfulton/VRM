@@ -10,13 +10,19 @@ int main(void) {
   assert(walk_motion_target(0, 200, 0, 5120, 4000, true) == 3900);
   assert(walk_motion_target(300, 200, 0, 1920, 400, true) == 300);
   assert(walk_motion_target(300, 200, 0, 1920, 400.5, true) == 300.5);
-  assert(walk_motion_target(300, 200, 0, 1920, -100, true) == 0);
-  assert(walk_motion_target(300, 200, 0, 1920, 3000, true) == 1720);
+  assert(walk_motion_target(300, 200, 0, 1920, -100, true) == -200);
+  assert(walk_motion_target(300, 200, 0, 1920, 3000, true) == 2900);
   assert(walk_motion_target(-1000, 200, -1920, 1920, -1200, true) == -1300);
   assert(walk_motion_target(300, 200, 0, 1920, -100, false) == 200);
   assert(walk_motion_target(-50, 200, 0, 1920, -100, false) == -50);
   assert(walk_motion_target(1800, 200, 0, 1920, 100, false) == 1800);
-  assert(walk_motion_target(0, 200, 0, 100, 1000, true) == 0);
+  assert(walk_motion_target(0, 200, 0, 100, 1000, true) == 900);
+  // From offscreen, relative travel can approach the screen without snapping
+  // to the boundary, but cannot take the avatar farther away.
+  assert(walk_motion_target(-700, 200, 0, 1920, 100, false) == -600);
+  assert(walk_motion_target(-700, 200, 0, 1920, -100, false) == -700);
+  assert(walk_motion_target(2200, 200, 0, 1920, -100, false) == 2100);
+  assert(walk_motion_target(2200, 200, 0, 1920, 100, false) == 2200);
   /* The controller loads a neutral gait: the renderer alone turns a quarter
    * circle, in the requested direction, then retraces it back to idle. */
   for (int direction = -1; direction <= 1; direction += 2) {

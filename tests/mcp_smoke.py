@@ -68,7 +68,7 @@ def main():
             playback_verified = threading.Event()
             async def scenario():
                 params = StdioServerParameters(command=sys.executable,
-                    args=['-m', 'vrm_overlay.mcp_server', '--companion-socket', path],
+                    args=['-m', 'vrm_overlay.mcp_server', '--companion-socket', path, '--advanced-tools'],
                     env=dict(os.environ, PYTHONPATH=str(ROOT)))
                 async with stdio_client(params) as (read, write):
                     async with ClientSession(read, write) as client:
@@ -76,41 +76,53 @@ def main():
                         caps = (await client.call_tool('avatar_capabilities', {})).structuredContent
                         assert caps['external_agent'] and caps['connected'] and caps['gestures'], caps
                         gesture = next(c['id'] for c in caps['gestures'] if c['id'] == 'idle_talking')
+                        prompt = await client.call_tool('avatar_prompt', {})
+                        assert prompt.structuredContent['character_prompt'] and prompt.structuredContent['system_prompt'], prompt
                         tool = 'avatar_perform' if args.no_speech else 'avatar_present'
                         arguments = dict(gesture=gesture)
                         if not args.no_speech:
                             assert caps['speech_ready'], 'Prepare the default voice first, or pass --no-speech.'
                             arguments['text'] = 'Hello! Your external agent is connected.'
-                        response = await client.call_tool(tool, arguments)
+                        response = await client.call_tool(tool, dict(arguments, wait=True, timeout_seconds=180))
                         assert not response.isError, response
-                        identifier = response.structuredContent['id']
-                        deadline = time.monotonic() + 180
-                        while True:
-                            state = (await client.call_tool('avatar_status', dict(presentation_id=identifier))).structuredContent
-                            if state['state'] in ('completed', 'failed', 'cancelled'):
-                                assert state['state'] == 'completed', state
-                                break
-                            assert time.monotonic() < deadline, state
-                            await asyncio.sleep(.1)
+                        assert response.structuredContent['state'] == 'completed', response
                         response = await client.call_tool('avatar_perform', dict(gesture=gesture))
                         cancelled = await client.call_tool('avatar_cancel', dict(presentation_id=response.structuredContent['id']))
                         assert cancelled.structuredContent['state'] == 'cancelled'
                         playback_finished.set()
                         while not playback_verified.is_set():
                             await asyncio.sleep(.01)
-                        hidden = await client.call_tool('avatar_hide', {})
+                        async def ready_to_walk():
+                            deadline=time.monotonic()+10
+                            while True:
+                                state=(await client.call_tool('avatar_ready',{})).structuredContent
+                                if state['can_walk']:return
+                                assert time.monotonic()<deadline,state
+                                await asyncio.sleep(.1)
+                        await ready_to_walk()
+                        walk=await client.call_tool('avatar_walk',dict(direction='right',distance=60,wait=False))
+                        assert not walk.isError,walk
+                        if not args.no_speech:
+                            said=await client.call_tool('avatar_say',dict(text='I can speak while walking.',timeout_seconds=180))
+                            assert not said.isError and said.structuredContent['state']=='completed',said
+                        arrived=await client.call_tool('avatar_wait',dict(id=walk.structuredContent['id'],timeout_seconds=60))
+                        assert not arrived.isError and arrived.structuredContent['state']=='completed',arrived
+                        if not args.no_speech:
+                            # Reverse submission order: starting locomotion must
+                            # preserve a speech-only presentation already active.
+                            saying=await client.call_tool('avatar_say',dict(text='And I can start walking while I am speaking.',wait=False))
+                            assert not saying.isError,saying
+                            await ready_to_walk()
+                            walk=await client.call_tool('avatar_walk',dict(direction='left',distance=60,timeout_seconds=60))
+                            assert not walk.isError and walk.structuredContent['state']=='completed',walk
+                            said=await client.call_tool('avatar_wait',dict(id=saying.structuredContent['id'],timeout_seconds=180))
+                            assert not said.isError and said.structuredContent['state']=='completed',said
+                        hidden = await client.call_tool('avatar_set_visibility', dict(visible=False,timeout_seconds=60))
                         assert not hidden.isError, hidden
-                        deadline = time.monotonic() + 60
-                        while True:
-                            visibility = (await client.call_tool('avatar_visibility', {})).structuredContent
-                            if visibility['phase'] == 'hidden':
-                                assert not visibility['visible'] and not visibility['requested_visible'], visibility
-                                break
-                            assert time.monotonic() < deadline, visibility
-                            await asyncio.sleep(.1)
+                        assert hidden.structuredContent['phase']=='hidden' and not hidden.structuredContent['visible'],hidden
                         rejected = await client.call_tool('avatar_perform', dict(gesture=gesture))
                         assert rejected.isError
-                        summoned = await client.call_tool('avatar_summon', {})
+                        summoned = await client.call_tool('avatar_set_visibility', dict(visible=True))
                         assert not summoned.isError and summoned.structuredContent['requested_visible'], summoned
                         deadline = time.monotonic() + 10
                         while True:
@@ -119,6 +131,10 @@ def main():
                                 break
                             assert time.monotonic() < deadline, visibility
                             await asyncio.sleep(.1)
+                        sleeping=await client.call_tool('avatar_set_runtime',dict(enabled=False))
+                        assert not sleeping.isError and sleeping.structuredContent['phase']=='suspended',sleeping
+                        awake=await client.call_tool('avatar_set_runtime',dict(enabled=True))
+                        assert not awake.isError and awake.structuredContent['phase']=='running',awake
                         # A fast double toggle is two serialized state changes,
                         # even while the first exit is still being prepared.
                         toggled = await client.call_tool('avatar_toggle', {})

@@ -10,6 +10,8 @@ Dialog {
     readonly property var library: controller.avatars
     property var selected: ({})
     property string importSource: ""
+    property string removeId: ""
+    property string removeName: ""
     readonly property var rows: tabs.currentIndex === 0 ? library.featured : library.installed
     parent: Overlay.overlay
     x: (parent.width - width) / 2
@@ -37,6 +39,34 @@ Dialog {
     Connections {
         target: dialog.library
         function onImported(id) { dialog.chooseInstalled(id) }
+        function onChanged() {
+            if (tabs.currentIndex === 1) {
+                let installed = dialog.library.installed
+                dialog.selected = installed.find(entry => entry.id === dialog.selected.id) || (installed.length ? installed[0] : ({}))
+            }
+        }
+    }
+    Dialog {
+        id: removeConfirm
+        objectName: "removeAvatarConfirmDialog"
+        parent: Overlay.overlay
+        x: (parent.width-width)/2
+        y: (parent.height-height)/2
+        width: Math.min(460,parent.width-40)
+        modal: true
+        title: "Remove imported avatar?"
+        contentItem: Label {
+            text: "Remove “" + dialog.removeName + "” from My avatars and delete its imported files?\n\nYour original file is kept. An active avatar will be replaced by the bundled avatar when available."
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button { objectName: "cancelRemoveAvatarButton"; text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; focus: true }
+            Button { objectName: "confirmRemoveAvatarButton"; text: "Remove"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            onAccepted: removeConfirm.accept()
+            onRejected: removeConfirm.reject()
+        }
+        onAccepted: dialog.library.remove(dialog.removeId)
     }
     FileDialog {
         id: fileDialog
@@ -174,6 +204,18 @@ Dialog {
                             highlighted: true
                             enabled: !dialog.library.busy && !dialog.controller.busy
                             onClicked: { dialog.controller.useAvatar(dialog.selected.path, dialog.selected.rig); dialog.close() }
+                        }
+                        Button {
+                            objectName: "removeAvatarButton"
+                            text: "Remove avatar…"
+                            visible: dialog.selected.kind === "installed"
+                            enabled: !dialog.library.busy && !dialog.controller.busy
+                            Layout.fillWidth: true
+                            onClicked: {
+                                dialog.removeId = dialog.selected.id
+                                dialog.removeName = dialog.selected.name
+                                removeConfirm.open()
+                            }
                         }
                         Button {
                             objectName: "avatarCreatorButton"

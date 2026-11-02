@@ -5,6 +5,10 @@ from vrm_overlay.companion import validate_call
 
 
 class WalkToolTests(unittest.TestCase):
+    def test_runtime_controls_take_no_arguments(self):
+        for tool in ('avatar_suspend','avatar_resume','avatar_runtime_status'):
+            validate_call(tool,{})
+            with self.assertRaises(ValueError):validate_call(tool,dict(owner='another-agent'))
     def test_direction_default_distance_and_finite_range(self):
         validate_call('avatar_walk', dict(direction='left'))
         validate_call('avatar_walk', dict(direction='right', distance=24))

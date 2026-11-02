@@ -32,6 +32,106 @@ if HAS_QT:
 
 @unittest.skipUnless(HAS_QT, "Install requirements-gui.txt for Qt Quick checks")
 class QtControllerTests(unittest.TestCase):
+    def test_runtime_suspend_resume_preserves_manual_playback_and_rejects_new_output(self):
+        self.bridge._queue([dict(action='play',speed=1.3)],'Play')
+        self.wait_for(lambda:not self.bridge.busy)
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.assertTrue(self.state['suspended'])
+        self.assertTrue(self.state['playing'])
+        self.assertFalse(self.bridge.runtimeEnabled)
+        self.assertFalse(self.bridge.power.status()['visible'])
+        with self.assertRaisesRegex(ValueError,'Wake'):
+            self.bridge.presentations.submit('agent',expression='joy')
+        with self.assertRaisesRegex(ValueError,'Wake'):
+            self.bridge.visibility.change(False)
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertFalse(self.state['suspended'])
+        self.assertTrue(self.state['playing'])
+        self.assertEqual(self.state['speed'],1.3)
+
+    def test_runtime_resume_keeps_a_manually_paused_avatar_paused(self):
+        self.state['playing']=False
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertFalse(self.state['playing'])
+        self.assertFalse(any(c['action']=='play' for c in self.commands))
+
+    def test_runtime_suspend_interrupts_queued_walk_and_resume_returns_to_idle(self):
+        walking=self.ready_to_walk()
+        job=walking.start('agent','left')
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.assertEqual(walking.status('agent',job['id'])['state'],'cancelled')
+        self.assertFalse(any(c['action']=='start_walk' for c in self.commands))
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertEqual(self.state['animation_path'],walking.fallback_idle)
+        self.assertTrue(self.state['playing'])
+
+    def test_runtime_resume_preserves_hidden_visibility_and_local_summon_wakes(self):
+        self.bridge.hideAvatar()
+        self.wait_for(lambda:self.bridge.visibilityPhase=='hidden' and not self.bridge.busy)
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertFalse(self.state['visible'])
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.bridge.toggleAvatar()
+        self.wait_for(lambda:self.bridge.runtimeEnabled and self.bridge.visibilityPhase=='visible' and not self.bridge.busy)
+        self.assertTrue(self.state['visible'])
+
+    def test_runtime_rapid_suspend_resume_discards_late_suspend_callbacks(self):
+        self.bridge.power.change(False)
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertFalse(self.state['suspended'])
+        self.assertEqual(self.bridge.power.status()['phase'],'running')
+
+    def test_runtime_suspend_during_entrance_restarts_hidden_until_ready(self):
+        entrance,_=self.motion_library()
+        self.bridge.hideAvatar()
+        self.wait_for(lambda:self.bridge.visibilityPhase=='hidden' and not self.bridge.busy)
+        self.bridge.summonAvatar()
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.assertFalse(self.wanted_visible)
+        snapshots=[]
+        self.bridge.stateChanged.connect(lambda:snapshots.append(dict(self.bridge.state)))
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and self.bridge.visibilityPhase=='visible' and not self.bridge.busy)
+        resumed=next(s for s in snapshots if not s['suspended'])
+        self.assertFalse(resumed['visible'],'An interrupted entrance exposed its old pose on resume')
+        self.assertTrue(self.state['visible'])
+        self.assertEqual(self.state['animation_path'],str(entrance))
+
+    def test_runtime_suspend_during_exit_remains_hidden_after_resume(self):
+        self.exit_library()
+        self.bridge.hideAvatar()
+        self.bridge.power.change(False)
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        self.bridge.power.change(True)
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertFalse(self.state['visible'])
+        self.assertEqual(self.bridge.visibilityPhase,'hidden')
+
+    def test_studio_log_power_control_can_resume_without_an_agent(self):
+        self.load_qml()
+        self.window.findChild(QQuickItem,'workspaceTabs').setProperty('currentIndex',5)
+        QTest.qWait(20)
+        self.click('runtimePowerButton')
+        self.wait_for(lambda:self.bridge.power.phase=='suspended' and not self.bridge.busy)
+        status=self.window.findChild(QQuickItem,'runtimeStatusLabel')
+        self.wait_for(lambda:status.property('text')=='Suspended')
+        self.assertEqual(self.window.findChild(QQuickItem,'runtimePowerButton').property('text'),'Resume avatar')
+        self.click('runtimePowerButton')
+        self.wait_for(lambda:self.bridge.runtimeEnabled and not self.bridge.busy)
+        self.assertEqual(self.window.findChild(QQuickItem,'runtimePowerButton').property('text'),'Suspend avatar')
     def ready_to_walk(self):
         self.state.update(humanoid=True, avatar_height_pixels=300,
                           window=dict(x=300,y=200,width=200,height=500),
@@ -40,6 +140,31 @@ class QtControllerTests(unittest.TestCase):
         self.wait_for(lambda: not self.bridge.busy)
         self.bridge.setExternalAgent(True)
         return self.bridge.walking
+
+    def test_user_drag_cancels_external_speech_and_walk_with_reason_through_settling(self):
+        walking=self.ready_to_walk()
+        self.state['user_interaction_seq']=0
+        self.bridge._update_state(dict(data=self.state.copy()))
+        result=walking.start('agent','right',100)
+        self.wait_for(lambda:'walk' in self.state and not self.bridge.busy)
+        presentation=self.bridge.presentations.submit('agent',expression='happy')
+        self.state.update(user_interaction_seq=1,user_interaction_reason='user_drag')
+        self.bridge._update_state(dict(data=self.state.copy()))
+        self.wait_for(lambda:not walking.busy and not self.bridge.busy)
+        self.assertEqual(walking.status('agent',result['id'])['reason'],'user_drag')
+        self.assertEqual(walking.status('agent',result['id'])['state'],'cancelled')
+        self.assertEqual(self.bridge.presentations.status('agent',presentation['id'])['reason'],'user_drag')
+
+    def test_studio_stop_and_hide_report_distinct_cancellation_reasons(self):
+        walking=self.ready_to_walk()
+        result=walking.start('agent','right')
+        self.bridge.stopExternalPresentations()
+        self.wait_for(lambda:not walking.busy and not self.bridge.busy)
+        self.assertEqual(walking.status('agent',result['id'])['reason'],'studio_stop')
+        result=walking.start('agent','right')
+        self.bridge.hideAvatar()
+        self.wait_for(lambda:not walking.busy and not self.bridge.busy)
+        self.assertEqual(walking.status('agent',result['id'])['reason'],'hidden')
 
     def test_walk_returns_job_id_and_waits_for_idle_blend_before_completion(self):
         walking = self.ready_to_walk()
@@ -53,8 +178,10 @@ class QtControllerTests(unittest.TestCase):
         self.assertEqual(self.bridge._motion['mode'], 'locomotion')
         with self.assertRaisesRegex(ValueError, 'session'):
             walking.status('stranger', result['id'])
-        with self.assertRaisesRegex(ValueError, 'finish'):
-            self.bridge.presentations.submit('agent', expression='joy')
+        expression=self.bridge.presentations.submit('agent', expression='happy')
+        self.wait_for(lambda:self.bridge.presentations.status('agent',expression['id'])['state']=='presenting')
+        self.assertTrue(walking.busy)
+        self.assertEqual(self.state['animation_path'],walking.gait)
         self.state['walk'].update(phase='completed', progress=1, remaining_seconds=0,
                                   actual_distance=-200, distance=-200)
         self.state['blend']['active'] = True
@@ -160,7 +287,7 @@ class QtControllerTests(unittest.TestCase):
         self.assertFalse(walking.busy)
         self.assertEqual(walking.status('agent', result['id'])['state'], 'cancelled')
 
-    def test_absolute_walk_uses_native_x_and_reports_the_reachable_destination(self):
+    def test_absolute_walk_preserves_offscreen_destination_in_status(self):
         walking=self.ready_to_walk()
         result=walking.start('agent',x=2000)
         self.assertEqual(result['mode'],'absolute')
@@ -171,16 +298,16 @@ class QtControllerTests(unittest.TestCase):
         self.assertEqual(command['x'],2000)
         self.assertNotIn('distance',command)
         self.state['walk'].update(phase='completed', progress=1, remaining_seconds=0,
-                                  distance=1420,actual_distance=1420,clamped=True,
-                                  start_x=400,requested_x=2000,target_x=1820,x=1820)
-        self.state['window']['x']=1720
+                                  distance=1600,actual_distance=1600,clamped=False,
+                                  start_x=400,requested_x=2000,target_x=2000,x=2000)
+        self.state['window']['x']=1900
         self.bridge.refresh()
         self.wait_for(lambda:not walking.busy)
         status=walking.status('agent',result['id'])
         self.assertEqual(status['state'],'completed')
-        self.assertEqual(status['x'],1820)
-        self.assertEqual(status['target_x'],1820)
-        self.assertTrue(status['clamped'])
+        self.assertEqual(status['x'],2000)
+        self.assertEqual(status['target_x'],2000)
+        self.assertFalse(status['clamped'])
 
     def test_absolute_walk_already_at_destination_and_small_moves_complete(self):
         walking=self.ready_to_walk()
@@ -202,6 +329,8 @@ class QtControllerTests(unittest.TestCase):
         self.assertEqual(capabilities['x'],400)
         self.assertEqual(capabilities['anchor'],'viewport_center')
         self.assertEqual(capabilities['modes'],['relative','absolute'])
+        self.assertTrue(capabilities['absolute_offscreen'])
+        self.assertTrue(capabilities['relative_clamped_to_workarea'])
 
     def test_walk_revoking_return_idle_stops_without_loading_disabled_clip(self):
         walking = self.ready_to_walk()
@@ -289,7 +418,7 @@ class QtControllerTests(unittest.TestCase):
         self.bridge.setExternalAgent(True)
         self.bridge.hideAvatar()
         self.wait_for(lambda: self.bridge.visibilityPhase == 'hidden' and not self.bridge.busy)
-        with self.assertRaisesRegex(ValueError, 'Summon'):
+        with self.assertRaisesRegex(ValueError, 'Show'):
             self.bridge.presentations.submit('owner', expression='joy')
         caps = self.bridge.presentations.capabilities()
         self.assertFalse(caps['visibility']['requested_visible'])
@@ -359,6 +488,8 @@ class QtControllerTests(unittest.TestCase):
                                       clips=[dict(index=0, name="Clip", duration=2)])
                 elif action == "load":
                     self.state.update(model_loaded=True, model_path=command["path"], animation_path="", duration=0, time=0, playing=False)
+                elif action == 'unload':
+                    self.state.update(model_loaded=False,model_path='',animation_path='',duration=0,time=0,playing=False)
                 elif action == "blend_to":
                     self.state.update(loop=command.get("loop",False), time=0)
                 elif action == "play":
@@ -375,7 +506,13 @@ class QtControllerTests(unittest.TestCase):
                 elif action == 'cancel_walk' and self.state.get('walk', {}).get('id') == command['motion_id']:
                     self.state['walk']['phase'] = 'cancelled'
                 elif action == 'set_visible':
-                    self.state['visible'] = command['visible']
+                    self.wanted_visible=command['visible']
+                    self.state['visible'] = command['visible'] and not self.state.get('suspended',False)
+                elif action == 'set_suspended':
+                    if not self.state.get('suspended',False):
+                        self.wanted_visible=self.state['visible']
+                    self.state['suspended']=command['suspended']
+                    self.state['visible']=False if command['suspended'] else self.wanted_visible
                 elif action == 'set_playback':
                     self.state.update({k: command[k] for k in ('speed', 'loop') if k in command})
                 elif action == 'set_render' and 'always_on_top' in command:
@@ -386,6 +523,9 @@ class QtControllerTests(unittest.TestCase):
                     self.state["foot_lock"]["enabled"] = command["enabled"]
                 elif action == "set_spring":
                     self.state["spring"].update({k: v for k, v in command.items() if k not in ("action", "id")})
+                elif action == 'reset_physics':
+                    self.state['spring']=initial_state()['spring']
+                    self.state['physics']['garment_collisions']=True
                 elif action == "audio_stream_begin":
                     self.audio_open = True
                 elif action in ("audio_cancel", "audio_stream_end"):
@@ -438,6 +578,102 @@ class QtControllerTests(unittest.TestCase):
         restarted = AvatarLibrary(root=Path(self.directory.name) / 'avatars')
         self.addCleanup(restarted.shutdown)
         self.assertEqual(restarted.installed[0]['path'], entry['path'])
+
+    def imported_avatar(self, name='Imported companion'):
+        from test_avatar_library import model_bytes
+        source=Path(self.directory.name)/(name+'.vrm')
+        source.write_bytes(model_bytes(name))
+        self.bridge.avatars.importFile(str(source),'')
+        self.wait_for(lambda:not self.bridge.avatars.busy)
+        self.assertEqual(self.bridge.avatars.error,'')
+        return source,next(e for e in self.bridge.avatars.installed if e['name']==name)
+
+    def test_avatar_remove_confirmation_cancel_and_persistent_library_update(self):
+        source,entry=self.imported_avatar()
+        _,survivor=self.imported_avatar('Other companion')
+        self.bridge.avatars._featured=[dict(e,thumbnail='') for e in self.bridge.avatars._featured]
+        self.load_qml()
+        self.click('loadModelButton')
+        self.click('installedAvatarsTab')
+        dialog=self.window.findChild(QObject,'avatarImportDialog')
+        dialog.setProperty('selected',entry)
+        self.click('removeAvatarButton')
+        confirmation=self.window.findChild(QObject,'removeAvatarConfirmDialog')
+        self.wait_for(lambda:confirmation.property('visible'))
+        self.click('cancelRemoveAvatarButton')
+        self.wait_for(lambda:not confirmation.property('visible'))
+        self.assertTrue(Path(entry['path']).is_file())
+        self.click('removeAvatarButton')
+        self.click('confirmRemoveAvatarButton')
+        self.wait_for(lambda:not self.bridge.avatars.busy and len(self.bridge.avatars.installed)==1)
+        self.assertTrue(source.is_file())
+        self.assertFalse(Path(entry['path']).parent.exists())
+        self.assertEqual(dialog.property('selected')['id'],survivor['id'])
+        self.assertFalse(any(c['action'] in ('load','unload') for c in self.commands))
+        from vrm_overlay.qt_avatar_library import AvatarLibrary
+        reopened=AvatarLibrary(root=Path(self.directory.name)/'avatars')
+        self.addCleanup(reopened.shutdown)
+        self.assertEqual([e['id'] for e in reopened.installed],[survivor['id']])
+
+    def test_removing_active_avatar_selects_bundled_fallback_and_keeps_hidden_state(self):
+        source,entry=self.imported_avatar()
+        fallback=Path(self.directory.name)/'bundled.vrm';fallback.touch()
+        self.bridge._starter_avatars=[dict(path=str(fallback),rig='humanoid',animations=self.directory.name)]
+        self.bridge.useAvatar(entry['path'],entry['rig'])
+        self.wait_for(lambda:self.bridge.state['model_path']==entry['path'] and not self.bridge.busy)
+        self.bridge.hideAvatar()
+        self.wait_for(lambda:self.bridge.visibilityPhase=='hidden' and not self.bridge.busy)
+        self.bridge.avatars.remove(entry['id'])
+        self.wait_for(lambda:not self.bridge.avatars.busy and not self.bridge.busy and self.bridge.state['model_path']==str(fallback))
+        self.assertEqual(self.bridge.modelPath,str(fallback))
+        self.assertEqual(self.bridge._settings.value('model'),str(fallback))
+        self.assertFalse(self.state['visible'])
+        self.assertFalse(self.bridge.visibility.wanted)
+        self.assertTrue(source.is_file())
+
+    def test_removing_selected_avatar_while_disconnected_does_not_connect(self):
+        _,entry=self.imported_avatar()
+        fallback=Path(self.directory.name)/'bundled.vrm';fallback.touch()
+        self.bridge._starter_avatars=[dict(path=str(fallback),rig='humanoid',animations=self.directory.name)]
+        self.bridge.disconnectRuntime()
+        self.bridge._model=entry['path']
+        self.bridge._state.update(model_loaded=False,model_path='')
+        self.bridge.avatars.remove(entry['id'])
+        self.wait_for(lambda:not self.bridge.avatars.busy)
+        self.assertFalse(self.bridge.connected)
+        self.assertEqual(self.bridge.modelPath,str(fallback))
+        self.assertEqual(self.bridge._settings.value('model'),str(fallback))
+
+    def test_removing_an_old_saved_selection_keeps_the_different_live_avatar(self):
+        _,entry=self.imported_avatar()
+        live=Path(self.directory.name)/'live.vrm';live.touch()
+        self.bridge._model=entry['path']
+        self.state.update(model_loaded=True,model_path=str(live))
+        self.bridge._update_state(dict(data=self.state.copy()))
+        self.bridge.avatars.remove(entry['id'])
+        self.wait_for(lambda:not self.bridge.avatars.busy)
+        self.assertEqual(self.bridge.modelPath,str(live))
+        self.assertEqual(self.bridge._settings.value('model'),str(live))
+        self.assertFalse(any(c['action'] in ('load','unload') for c in self.commands))
+
+    def test_avatar_remove_failure_reports_error_and_retains_library_selection(self):
+        _,entry=self.imported_avatar()
+        with patch.object(self.bridge.avatars._store,'remove',side_effect=PermissionError('Cannot remove this import')):
+            self.bridge.avatars.remove(entry['id'])
+            self.wait_for(lambda:not self.bridge.avatars.busy)
+        self.assertIn('Cannot remove',self.bridge.avatars.error)
+        self.assertEqual(self.bridge.avatars.installed[0]['id'],entry['id'])
+        self.assertTrue(Path(entry['path']).is_file())
+
+    def test_removing_active_avatar_without_bundled_assets_unloads_and_clears_selection(self):
+        _,entry=self.imported_avatar()
+        self.bridge._starter_avatars=[]
+        self.bridge.useAvatar(entry['path'],entry['rig'])
+        self.wait_for(lambda:self.bridge.state['model_path']==entry['path'] and not self.bridge.busy)
+        self.bridge.avatars.remove(entry['id'])
+        self.wait_for(lambda:not self.bridge.avatars.busy and not self.bridge.busy and not self.bridge.state['model_loaded'])
+        self.assertEqual(self.bridge.modelPath,'')
+        self.assertFalse(self.bridge._settings.contains('model'))
 
     def test_avatar_zip_variant_ui_and_import_error_recovery(self):
         import zipfile
@@ -840,8 +1076,10 @@ raise SystemExit(gui.main())
 '''
         for flags in ([], ["--studio"]):
             with self.subTest(flags=flags):
-                result = subprocess.run([sys.executable,"-c",script,*flags],cwd=ROOT,
-                    env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"),
+                root=Path(self.directory.name)
+                result = subprocess.run([sys.executable,"-c",script,*flags,'--companion-socket',str(root/'quit-companion.sock')],cwd=ROOT,
+                    env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software",
+                             XDG_CONFIG_HOME=str(root/'child-config'),XDG_DATA_HOME=str(root/'child-data'),XDG_CACHE_HOME=str(root/'child-cache')),
                     capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertIn("Studio cleanup completed",result.stdout)
@@ -896,6 +1134,37 @@ raise SystemExit(gui.main())
         requests = [c for c in self.commands if c["action"] != "get_state"]
         self.assertEqual([c["action"] for c in requests], ["set_spring", "save_tuning"])
         self.assertEqual(requests[0]["stiffness"], 1.3)
+
+    def test_physics_defaults_button_flushes_old_edits_and_preserves_animation_controls(self):
+        self.state['spring'].update(stiffness=3,drag=2,gravity=.2,cloth_mode=True)
+        self.state['physics']['garment_collisions']=False
+        self.state['blend']['seam']=.32
+        self.bridge._update_state(dict(data=self.state.copy()))
+        self.load_qml()
+        self.window.setHeight(1300)
+        self.window.findChild(QQuickItem,'workspaceTabs').setProperty('currentIndex',1)
+        QTest.qWait(30)
+        self.bridge.tune('set_spring','stiffness',4)
+        self.click('resetPhysicsDefaultsButton')
+        self.wait_for(lambda:not self.bridge.busy and self.bridge.state['spring']==initial_state()['spring'])
+        self.assertTrue(self.bridge.state['physics']['garment_collisions'])
+        self.assertEqual(self.bridge.state['blend']['seam'],.32)
+        QTest.qWait(200)
+        self.assertEqual(self.bridge.state['spring']['stiffness'],1)
+        actions=[c['action'] for c in self.commands if c['action']!='get_state']
+        self.assertEqual(actions,['set_spring','reset_physics'])
+        self.assertIn('this avatar',self.window.findChild(QQuickItem,'physicsSettingsScope').property('text'))
+        self.click('savePhysicsButton')
+        self.wait_for(lambda:not self.bridge.busy)
+        self.assertTrue(any(c['action']=='save_physics' for c in self.commands))
+
+    def test_physics_reset_failure_keeps_values_and_reports_error(self):
+        self.state['spring']['stiffness']=3
+        self.bridge._update_state(dict(data=self.state.copy()))
+        self.fail_action='reset_physics'
+        self.bridge.command('reset_physics',{})
+        self.wait_for(lambda:bool(self.bridge.lastError))
+        self.assertEqual(self.bridge.state['spring']['stiffness'],3)
 
     def test_wrap_and_poll_state_matches_selected_animation(self):
         self.bridge.playAnimation(0)

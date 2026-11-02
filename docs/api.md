@@ -96,6 +96,22 @@ Crossfade to animation over duration (seconds), with optional loop/count.
 - `loop`: If true, loop indefinitely; if false, play once
 - `count`: Number of times to play the clip (1 = play once). Overrides auto-loop detection.
 
+### Runtime suspension
+
+```json
+{"action":"set_suspended","suspended":true}
+{"action":"set_suspended","suspended":false}
+```
+
+Requires a boolean. While suspended, the native loop keeps IPC/platform events
+responsive but skips event clocks, animation, physics, capture, drawing and swaps.
+The overlay is hidden while its requested visibility and animation play/pause/time
+are retained. `get_state.suspended` confirms the state; actual `visible` is false.
+Resume resets elapsed-time pacing to avoid catch-up. `frame_timing.presented_frames`
+and `simulation_updates` are cumulative counters and stay fixed while suspended.
+The controller/MCP additionally cancels speech, presentations and motion ownership.
+See [runtime power](runtime-power.md).
+
 ### Horizontal walking
 
 The controller/MCP owns gait selection and return to idle; see
@@ -113,7 +129,7 @@ then send:
 24–1600 screen units in magnitude (negative left). Alternatively pass absolute
 `x` between -131072 and 131072, addressing the viewport centre after fitting;
 do not combine it with `distance`. Absolute travel allows small/zero distances
-and longer journeys within the current workarea. Optional `restore_speed`
+and longer journeys, including destinations outside the visible desktop. Optional `restore_speed`
 is 0.1–3. Native walking requires a visible loaded humanoid and loopable active
 animation; overlapping walks are rejected. For the bundled walk, pass
 `"neutral_facing":true` to `load_animation`. This removes authored hips facing
@@ -124,10 +140,14 @@ This is not arbitrary root-motion extraction.
 
 `get_state.data.walk` reports `id`, `phase`, `progress`, `remaining_seconds`,
 `duration_seconds`, `yaw` (renderer yaw in degrees), signed `requested_distance`, `distance`, `actual_distance`
-and `clamped`.
-`mode` is `relative` or `absolute`; `start_x`, `requested_x`, reachable `target_x`
-and current `x` use centre coordinates. Absolute destinations are clamped after
-viewport fitting. Fractional targets are placed to the nearest surface pixel.
+and `clamped`. `reason` identifies native cancellation (`user_drag`, `user_orbit`,
+`user_zoom` or `renderer_control`); it is empty for non-cancelled motion.
+`mode` is `relative` or `absolute`; `start_x`, `requested_x`, `target_x`
+and current `x` use centre coordinates. Relative destinations are clamped after
+viewport fitting; absolute destinations remain unchanged even offscreen.
+Fractional targets are placed to the nearest surface pixel. The platform preserves
+scripted offscreen X through idle fitting, while normal Wayland dragging keeps a
+reachable portion of the viewport on the output.
 
 Native phases are `idle`, `preparing`, `turning`, `walking`,
 `turning_back`, `completed`, `cancelled`. Native completion pauses the gait and
@@ -137,7 +157,8 @@ drag/orbit/zoom, hiding and controller disconnection interrupt native travel.
 
 Snapshots also include `humanoid`, `avatar_height_pixels` (a stride estimate),
 `window` and `workarea` rectangles with `x`, `y`, `width`, `height` in backend
-screen units. Movement remains on the current output/workarea.
+screen units. Wayland movement uses the current output's coordinate system,
+including positions outside its canvas; no explicit output selection is added.
 
 ### Model Transform
 
@@ -166,6 +187,12 @@ Adjust spring bone physics multipliers (1.0 = default from VRM file).
 ```json
 {"action": "set_spring", "stiffness": 1.0, "drag": 1.0, "gravity": 1.0}
 ```
+Values belong to the loaded model and remain unchanged when animations load.
+`save_physics` persists all Physics-tab values for that model in the renderer's
+user configuration. `reset_physics` clears that model's saved values and applies
+app defaults, including enabled garment collisions. Reset failure leaves live
+physics unchanged; neither operation writes to avatar/animation source files.
+See [profiles and defaults](physics.md).
 
 ### Animation Looping
 
@@ -185,6 +212,8 @@ Reset spring bones to rest pose.
 ```json
 {"action": "reset_spring"}
 ```
+This restarts the simulation without changing tuning. Use `reset_physics` to
+restore app-default values instead.
 
 ### Animation Correction
 
@@ -369,9 +398,16 @@ change runtime state. Qt Studio polls this snapshot to keep controls synchronize
 - `set_spring`: stiffness/gravity 0–5, drag 0–3; boolean `cloth_mode`;
   `cloth_stiffness`, `cloth_drag`, `cloth_gravity` 0–3; `cloth_taper` 0–1.
   Invalid values reject the entire update. Cloth profile changes reset springs.
-- `save_tuning`: saves spring and seam settings alongside the loaded animation;
-  errors if there is no current animation or the file cannot be written. Global
-  transition duration and group blend factors are not persisted by this command.
+- `save_physics`: saves the current model's spring/clothing/collision settings to
+  `<renderer-settings-path>.physics.json`, keyed by canonical model path.
+- `reset_physics`: removes the current model's saved physics values and restores
+  defaults, without changing other models or clip metadata. Requires a loaded model.
+- `save_animation_tuning`: saves seam timing beside the loaded animation, preserving
+  flags, comments, old tuning and unrelated data. Legacy `spring.*` sidecar values
+  are retained but no longer applied. Transition duration/group factors are not saved.
+- `save_tuning`: compatible combined save of model physics and current animation
+  seam timing, now in their respective stores. Errors without a current animation
+  or on a write failure; model physics may already have saved if clip saving fails.
 - `set_render`: shader `anime`, `toon` or `pbr`; boolean `always_on_top`; scale 0.1–10.
   `always_on_top` changes the avatar's native floating-window property and is
   saved immediately in the renderer's XDG config file for subsequent launches
@@ -444,6 +480,15 @@ left-click dismisses it without sending the cancelling press back to the avatar.
 The legacy `chat_request_seq` field remains for older runtimes/controllers;
 new right-clicks update only the menu sequence. Chat credentials and conversation
 handling live in the controller, not the renderer IPC server.
+
+### User interruption
+
+`user_interaction_seq` increments on avatar drag, orbit and zoom initiation.
+`user_interaction_reason` is `user_drag`, `user_orbit` or `user_zoom`. Establish
+a baseline on attachment instead of replaying an old interaction. The controller
+cancels external speech/presentations and walking when the sequence changes,
+preserving the reason through return-to-idle. Native motion is interrupted
+immediately; the controller observes interactions through its regular snapshots.
 
 ### Frame timing diagnostics
 

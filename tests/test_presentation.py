@@ -117,6 +117,45 @@ class PresentationFixture(unittest.TestCase):
 
 
 class PresentationTests(PresentationFixture):
+    def test_prompt_exposes_character_and_builtin_prompt_without_provider_settings(self):
+        self.runtime.chat.config=dict(character='You are a friendly fox.',endpoint='private-endpoint',model='private-model')
+        self.runtime.chat.prompt='Exact built-in prompt with inline cues.'
+        external=self.manager.prompt()
+        self.assertEqual(external['character_prompt'],'You are a friendly fox.')
+        self.assertIn('avatar_say',external['system_prompt'])
+        self.assertNotIn('private-endpoint',str(external))
+        self.assertNotIn('private-model',str(external))
+        self.assertNotIn('inline cues',external['system_prompt'])
+        self.assertEqual(self.manager.prompt('builtin')['system_prompt'],self.runtime.chat.prompt)
+        revision=external['revision']
+        self.runtime.chat.config['character']='You are a different character.'
+        self.assertNotEqual(self.manager.prompt()['revision'],revision)
+
+    def test_ready_is_small_and_catalogue_revision_tracks_permissions(self):
+        ready=self.manager.ready()
+        self.assertTrue(ready['can_say'])
+        self.assertNotIn('gestures',ready)
+        self.assertNotIn('model_path',str(ready))
+        actions=self.manager.actions()
+        self.runtime._files[0]['llm_enabled']=False
+        self.assertNotEqual(actions['revision'],self.manager.actions()['revision'])
+        self.runtime.externalAgent=False
+        blocker=self.manager.ready()['blockers'][0]
+        self.assertEqual(blocker['code'],'external_agent_disabled')
+        self.assertIn('Speech → Conversation → External agent (MCP)',blocker['message'])
+
+    def test_speech_and_expression_overlap_walk_and_echo_submitted_text(self):
+        self.runtime.walking=SimpleNamespace(busy=True)
+        identifier=self.manager.submit('agent',text='Hello.',expression='happy')['id']
+        self.manager.pump()
+        self.assertEqual(self.runtime.speech.utterances,['Hello.'])
+        self.assertEqual(self.manager.status('agent',identifier)['spoken_text'],'Hello.')
+        gesture=next(c.name for c in self.manager.catalogue().values() if c.kind=='animation')
+        with self.assertRaisesRegex(ValueError,'Walking owns'):
+            self.manager.submit('agent',gesture=gesture)
+        self.manager.cancel_all(reason='hidden')
+        self.assertEqual(self.manager.status('agent',identifier)['reason'],'hidden')
+
     def test_speech_is_queued_and_completion_waits_for_drain(self):
         first = self.manager.submit('agent', text='First.')['id']
         second = self.manager.submit('agent', text='Second.')['id']
@@ -189,6 +228,10 @@ class PresentationTests(PresentationFixture):
                 identifier = self.threaded(lambda: one.call('avatar_present', dict(text='Hello.')))['id']
                 with self.assertRaisesRegex(ValueError, 'not found'):
                     self.threaded(lambda: two.call('avatar_cancel', dict(presentation_id=identifier)))
+                own=self.threaded(lambda: one.call('_avatar_session',{}))
+                other=self.threaded(lambda: two.call('_avatar_session',{}))
+                self.assertEqual([j['id'] for j in own['presentations']],[identifier])
+                self.assertEqual(other['presentations'],[])
                 self.threaded(lambda: two.call('avatar_capabilities', {}))
                 one.close()
                 QTest.qWait(80)

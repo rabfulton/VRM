@@ -26,6 +26,7 @@ from .presentation import PresentationQueue
 from .visibility import AvatarVisibility
 from .qt_shortcut import VisibilityShortcut
 from .qt_walking import WalkingController
+from .qt_runtime_power import RuntimePower
 
 
 def local_path(value: str) -> Path:
@@ -38,7 +39,7 @@ def local_path(value: str) -> Path:
 def initial_state() -> dict:
     return dict(model_loaded=False, model_path="", animation_path="", playing=False,
                 animation_index=-1, time=0.0, duration=0.0, speed=1.0, loop=False,
-                backend="legacy", ozz_available=False, frame_rate=0.0, visible=True,
+                backend="legacy", ozz_available=False, frame_rate=0.0, visible=True, suspended=False,
                 always_on_top=False, auto_resize=True, scale=1.0, shader="anime",
                 lip_sync=True, correction=0, expressions=[], clips=[],
                 spring=dict(stiffness=1.0, drag=1.0, gravity=1.0, cloth_mode=False,
@@ -163,8 +164,10 @@ class Controller(QObject):
         self.visibility = AvatarVisibility(self)
         self._visibility_shortcut = VisibilityShortcut(self)
         self.walking = WalkingController(self)
+        self.power = RuntimePower(self)
         self._gem_menu = GemMenu(self)
         self._avatars = AvatarLibrary(self, root=avatar_dir)
+        self._avatars.removed.connect(self._avatar_removed)
         self.scanAnimations()
 
     connected = Property(bool, lambda self: self._connected, notify=changed)
@@ -173,10 +176,20 @@ class Controller(QObject):
     visibilityPhase = Property(str, lambda self: self.visibility.phase, notify=changed)
     visibilityShortcut = Property(QObject, lambda self: self._visibility_shortcut, constant=True)
     gemMenu = Property(QObject, lambda self: self._gem_menu, constant=True)
+    runtimeEnabled = Property(bool, lambda self: not self.power.blocked, notify=changed)
+    runtimePhase = Property(str, lambda self: self.power.phase, notify=changed)
+
+    @Slot(bool)
+    def setRuntimeEnabled(self, enabled):
+        try:self.power.change(enabled)
+        except ValueError as error:self._fail(str(error))
 
     @Slot()
     def toggleAvatar(self):
         try:
+            if self.power.blocked:
+                self.power.change(True, show=True)
+                return
             self.visibility.change(not self.visibility.wanted)
         except ValueError as error:
             self._fail(str(error))
@@ -191,6 +204,9 @@ class Controller(QObject):
     @Slot()
     def summonAvatar(self):
         try:
+            if self.power.blocked:
+                self.power.change(True, show=True)
+                return
             self.visibility.change(True)
         except ValueError as error:
             self._fail(str(error))
@@ -199,17 +215,17 @@ class Controller(QObject):
     def setExternalAgent(self, enabled):
         if self._external_agent == enabled:
             return
-        self.presentations.cancel_all()
+        self.presentations.cancel_all(reason='conversation_mode_changed')
         self._chat.stop()
-        self.walking.cancel_current(restore=True)
+        self.walking.cancel_current(restore=True, reason='conversation_mode_changed')
         self._external_agent = enabled
         self._settings.setValue('chat/source', 'external' if enabled else 'builtin')
         self.changed.emit()
 
     @Slot()
     def stopExternalPresentations(self):
-        self.presentations.cancel_all()
-        self.walking.cancel_current(restore=True)
+        self.presentations.cancel_all(reason='studio_stop')
+        self.walking.cancel_current(restore=True, reason='studio_stop')
     busy = Property(bool, lambda self: bool(self._jobs) or (self._job is not None and not self._job.poll), notify=changed)
     status = Property(str, lambda self: self._status, notify=changed)
     lastError = Property(str, lambda self: self._error, notify=changed)
@@ -372,6 +388,7 @@ class Controller(QObject):
 
     @Slot()
     def disconnectRuntime(self):
+        self.power.disconnected()
         if self.walking.busy and self._socket.state() == QLocalSocket.ConnectedState:
             identifier = self.walking.active['id']
             self._socket.write((json.dumps(dict(action='cancel_walk', motion_id=identifier))+'\n').encode())
@@ -528,7 +545,12 @@ class Controller(QObject):
         if not isinstance(state, dict) or state.get("api_version") != 1:
             self._fail("This runtime does not support the Qt controller. Rebuild with make.")
             return False
+        previous_interaction = self._state.get('user_interaction_seq')
         self._state = state
+        if previous_interaction is not None and state.get('user_interaction_seq', previous_interaction) != previous_interaction:
+            reason = state.get('user_interaction_reason') or 'local_control'
+            self.presentations.cancel_all(reason=reason)
+            self.walking.cancel_current(restore=True, reason=reason)
         self._state_revision += 1
         self._schedule_motion_end()
         selected = next((i for i, f in enumerate(self._files) if f["path"] == state["animation_path"]), -1)
@@ -659,6 +681,49 @@ class Controller(QObject):
         else:
             self._requested_avatar = True
             self.connectRuntime()
+
+    def _avatar_removed(self, _identity, path):
+        """The renderer owns loaded mesh data; replace an erased active source.
+
+        Imports are independent copies. Deletion never modifies a source download
+        or animation library, and a disconnected controller must stay disconnected.
+        """
+        live = self._state.get('model_path') if self._state.get('model_loaded') else ''
+        if path not in (self._model, live):
+            return
+        if live and live != path and Path(live).is_file():
+            # Keep an attached renderer's different live avatar, while repairing
+            # a saved selection that referred to the removed library copy.
+            self._model = live
+            self._requested_avatar = False
+            self._settings.setValue('model', live)
+            self._settings.sync()
+            self.changed.emit()
+            return
+        visible = self.visibility.wanted
+        self.presentations.cancel_all()
+        self._chat.stop()
+        self._speech.stop()
+        self._invalidate_motion()
+        self._preview_path = ''
+        fallback = next((e for e in self._starter_avatars if e['rig']=='humanoid' and Path(e['path']).is_file()), None)
+        fallback = fallback or next((e for e in self._starter_avatars if Path(e['path']).is_file()), None)
+        self._model = fallback['path'] if fallback else ''
+        self._requested_avatar = bool(fallback and not self._connected)
+        if fallback:
+            self._settings.setValue('model', self._model)
+        else:
+            self._settings.remove('model')
+        self._settings.sync()
+        if self._connected:
+            if fallback:
+                self._start_avatar(self._model, visible=visible)
+            else:
+                self.visibility.generation += 1
+                self.visibility.timer.stop()
+                self.visibility.phase = 'visible' if visible else 'hidden'
+                self._queue([dict(action='unload')], 'Remove current avatar')
+        self.changed.emit()
 
     @Slot()
     def scanAnimations(self):
@@ -940,10 +1005,10 @@ class Controller(QObject):
                 (failed or self._fail)(message)
         self._queue(commands, label, done=completed, failed=rejected, guard=current)
 
-    def _start_avatar(self, path, *, keep_animation_folder=False):
+    def _start_avatar(self, path, *, keep_animation_folder=False, visible=True):
         self.visibility.generation += 1
-        self.visibility.wanted = True
-        self.visibility.phase = 'visible'
+        self.visibility.wanted = visible
+        self.visibility.phase = 'visible' if visible else 'hidden'
         self.visibility.timer.stop()
         self.changed.emit()
         self._preview_path = ''
@@ -970,7 +1035,7 @@ class Controller(QObject):
             motion[1]['duration']=0
             commands.extend(motion)
         commands.append({"action": "auto_blink_enable", "enabled": True})
-        commands.append(dict(action='set_visible', visible=True))
+        commands.append(dict(action='set_visible', visible=visible))
         if entry:
             self._queue_owned_motion(commands, "Load avatar", entry["path"], "startup" if startup else "idle", model=path)
         else:
@@ -982,6 +1047,8 @@ class Controller(QObject):
         self._queue_pose_motion(commands, label, path, "action", done=done, failed=failed, guard=guard)
 
     def _maybe_idle(self):
+        if self.power.blocked:
+            return
         if self.walking.busy:
             return
         owner = self._motion

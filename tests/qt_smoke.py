@@ -5,6 +5,7 @@ Requires an X11 display and user-supplied assets. The Qt control window
 uses offscreen rendering; the avatar renderer still opens on the desktop.
 """
 import os
+import json
 import argparse
 from pathlib import Path
 import sys
@@ -24,7 +25,9 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from vrm_overlay.qt_controller import Controller, ROOT
+from vrm_overlay.qt_controller import Controller
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
@@ -72,7 +75,10 @@ def main():
 
         def command(action, values, predicate=lambda: True):
             bridge.command(action, values)
-            wait(lambda: not bridge.busy and predicate())
+            wait(lambda: not bridge.busy)
+            revision=bridge._state_revision
+            bridge.refresh()
+            wait(lambda: bridge._state_revision>revision and not bridge.busy and predicate())
 
         try:
             bridge.connectRuntime()
@@ -246,9 +252,37 @@ def main():
             command("set_blend", {"seam": 0.2})
             command("save_tuning", {})
             saved = copied.with_suffix(".cfg").read_text()
-            assert "spring.stiffness=1.250" in saved, saved
+            assert "spring.stiffness" not in saved, saved
             assert "anim.seam_blend_time=0.200" in saved, saved
             assert "loopable=0" in saved and "startup=0" in saved and "is_idle=0" in saved, saved
+            original_model=bridge.state['model_path']
+            profiles=root/'renderer.cfg.physics.json'
+            assert json.loads(profiles.read_text())['models'][str(Path(original_model).resolve())]['stiffness']==1.25
+            # Old animation physics must not override a model's live settings.
+            with copied.with_suffix('.cfg').open('a') as config:
+                config.write('\nspring.stiffness=4.0\nspring.gravity=0.01\n# Preserve legacy tuning\n')
+            legacy=copied.with_suffix('.cfg').read_text()
+            command('load_animation',dict(path=str(copied)))
+            assert bridge.state['spring']['stiffness']==1.25 and bridge.state['spring']['gravity']==1
+            another=root/'another.vrm'
+            shutil.copyfile(original_model,another)
+            command('load',dict(path=str(another)))
+            assert bridge.state['spring']['stiffness']==1,bridge.state['spring']
+            command('set_spring',dict(stiffness=2.5,garment_collisions=False))
+            command('save_physics',{})
+            command('load',dict(path=original_model))
+            assert bridge.state['spring']['stiffness']==1.25,bridge.state['spring']
+            command('load_animation',dict(path=str(copied)))
+            assert bridge.state['spring']['stiffness']==1.25,bridge.state['spring']
+            command('reset_physics',{})
+            assert bridge.state['spring']['stiffness']==1 and bridge.state['physics']['garment_collisions']
+            assert copied.with_suffix('.cfg').read_text()==legacy,'Physics reset modified animation metadata'
+            command('load',dict(path=str(another)))
+            assert bridge.state['spring']['stiffness']==2.5 and not bridge.state['physics']['garment_collisions']
+            command('load',dict(path=original_model))
+            command('load_animation',dict(path=str(copied)))
+            assert bridge.state['spring']['stiffness']==1 and bridge.state['spring']['gravity']==1
+            print('Model physics: animation independence, legacy preservation, separate profiles, reload and persisted reset passed',flush=True)
             command("pause", {})
             paused_time = bridge.state["time"]
             assert bridge.saveAnimationProperties(str(copied), dict(loopable=True, startup=False, is_idle=False))

@@ -99,6 +99,11 @@ checkout: launch the updated checkout once to migrate, or explicitly copy the ol
 file to the new config location before first use. Existing model, animation,
 speech and socket path overrides remain supported.
 
+Per-model physics profiles use `<renderer-settings-path>.physics.json`, normally
+`$XDG_CONFIG_HOME/domovushka/renderer.cfg.physics.json`. Animation changes do not
+replace them; saving/resetting physics never writes installed model or animation
+files. See [model physics](physics.md).
+
 Renderer, controller, Python client and examples share the new default socket.
 `--socket` still selects an explicit path. If XDG_RUNTIME_DIR is unavailable or
 invalid, the fallback is `/tmp/domovushka-UID/renderer.sock`. The application checks

@@ -51,12 +51,26 @@ local copies and third-party notices. Do not add generated binaries or objects.
   Native code owns travel timing, yaw and a fixed local viewport; the controller
   owns bounded session jobs, cancellation and return to idle. Duration estimates
   are advisory; completion requires actual arrival and a finished idle blend.
+  Absolute X targets allow offscreen arrival; relative requests retain workarea
+  bounds. Preserve scripted offscreen placement through backend idle/refit paths.
+- `vrm_overlay/qt_runtime_power.py`, `src/main.c`: shared MCP/Studio suspension.
+  Keep platform events/IPC responsive while skipping pose/physics/capture/render
+  work. Resume without wall-time catch-up, preserving visibility/manual pause;
+  cancelled jobs must not replay. X11 presentation and input share any logical
+  viewport offset needed to honor offscreen placement without changing WM frames.
 - `src/foot_lock.cpp/.h`: flat-floor IK, raw-target classification and smooth release.
 - `src/pose.c`: shared world-transform propagation used by runtime and IK tests.
 - `src/spring_bones.c/.h`: fixed 120 Hz springs and garment/arm proxy contacts.
+  `physics_config.c/.h` stores per-model spring/clothing/collision profiles beside
+  renderer settings in user config. Animation loads must not replace physics;
+  legacy spring sidecars remain intact but ignored. Reset only the current model's
+  saved physics, preserving other models and animation seam/contact metadata.
 - `src/audio.c/.h`, `viseme.c/.h`: miniaudio playback, PCM ring and default lip sync.
 - `src/event.c/.h`: continuous `EventStream` data and discrete multi-clock scheduler.
 - `vrm_overlay/qt_controller.py`, `qml/`: asynchronous IPC and Studio lifecycle.
+  `avatar_library.py` / `qt_avatar_library.py` own imported copies and bounded
+  removal by install ID. Never remove a source download or animation library;
+  removing a selected/live copy must repair selection and replace/unload it.
   `qt_gem_menu.py` owns the extensible action registry and per-avatar menu theme;
   `menu_design.py` defines palette sampling, layout and shared vector icons.
   Qt and `src/gem_menu*.c` draw the same bounded spec; preserve native Wayland
@@ -107,11 +121,19 @@ Analyze at ingest or use a non-destructive tap/FIFO.
   roles and manual/automatic motion ownership.
 - [Motion](docs/motion.md), [foot planting](docs/foot-planting.md): algorithms/limits.
 - [Locomotion](docs/locomotion.md): relative/absolute X walking, MCP jobs and completion.
+- [Runtime power](docs/runtime-power.md): suspend/resume, state restoration and IPC.
 - [Development](docs/development.md): build variants, assets and tests.
 - [Roadmap](docs/roadmap.md): outstanding product work.
 - [External-agent architecture](docs/plugins.md), [MCP](docs/mcp.md): optional
   SDK-based stdio server, private companion API and session-owned presentation.
   External harnesses own advanced tools/skills; keep built-in chat basic.
+  `mcp_tools.py` implements asynchronous waits over short companion round trips;
+  never hold the client lock or Qt event loop for an entire presentation. Default
+  discovery is nine everyday tools; `--advanced-tools` advertises legacy names.
+  Prompt exports contain configured persona/output instructions, never provider
+  settings or keyring credentials. Subscribed resources are coalesced snapshots,
+  scoped to their adapter owner; terminal cancellation reasons must survive idle
+  settling. `user_interaction_seq` reports native drag/orbit/zoom interruptions.
 - [Packaging](docs/packaging.md): Arch PKGBUILD, staged installs, user paths and
   migration. GitHub Actions package builds are planned for later.
 

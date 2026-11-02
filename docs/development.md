@@ -72,7 +72,10 @@ so objects from another build cannot be reused.
 
 `make test-walk` exercises horizontal humanoid locomotion with the real renderer
 and companion socket: left/right travel, fixed viewport sizes, unclipped gait,
-screen-edge clamping, cancellation, session disconnection and return to idle.
+relative screen-edge clamping, absolute offscreen arrival and return, cancellation,
+session disconnection and return to idle.
+It also checks real runtime suspend/resume counters, frozen animation time and
+responsive status after adapter reconnection; see [runtime power](runtime-power.md).
 It uses the bundled avatar and isolated settings without a voice or AI service.
 Use `python3 tests/walking_smoke.py --model test.vrm` for another humanoid, or
 `--backend wayland` on the Hyprland machine. See [locomotion](locomotion.md).
@@ -81,8 +84,9 @@ Use `python3 tests/walking_smoke.py --model test.vrm` for another humanoid, or
 and XTest key events on Xorg to check activation, held-key repeat suppression,
 conflict detection and release/re-registration. It keeps user settings untouched.
 `build/mcp-env/bin/python tests/mcp_smoke.py --backend x11` exercises the official
-MCP client against a temporary real companion, including speech, cancellation and
-animated hide/summon. Use an environment containing PySide6 and
+MCP client against a temporary real companion, including waited speech/audio drain,
+walk-and-talk in both start orders, cancellation, prompt export, animated
+hide/summon and runtime sleep/wake. Use an environment containing PySide6 and
 `requirements-mcp.txt`; `--no-speech` avoids needing a prepared voice. Run the
 same smoke check with `--backend wayland` on the Hyprland machine. The shortcut
 unit tests cover both Hyprland configuration formats; live shortcut/reload

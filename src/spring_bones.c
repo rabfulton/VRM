@@ -11,16 +11,16 @@
 #include <string.h>
 
 /* Global tuning multipliers */
-float g_spring_stiffness = 1.0f;
-float g_spring_drag = 1.0f;
-float g_spring_gravity = 0.1f;
-int g_spring_cloth_mode = 0;
-float g_spring_cloth_stiffness = 0.35f;
-float g_spring_cloth_drag = 1.2f;
-float g_spring_cloth_gravity = 0.1f;
-float g_spring_cloth_taper = 0.6f;
+float g_spring_stiffness = SPRING_DEFAULT_STIFFNESS;
+float g_spring_drag = SPRING_DEFAULT_DRAG;
+float g_spring_gravity = SPRING_DEFAULT_GRAVITY;
+int g_spring_cloth_mode = SPRING_DEFAULT_CLOTH_MODE;
+float g_spring_cloth_stiffness = SPRING_DEFAULT_CLOTH_STIFFNESS;
+float g_spring_cloth_drag = SPRING_DEFAULT_CLOTH_DRAG;
+float g_spring_cloth_gravity = SPRING_DEFAULT_CLOTH_GRAVITY;
+float g_spring_cloth_taper = SPRING_DEFAULT_CLOTH_TAPER;
 int g_spring_debug_collisions = 0;
-int g_spring_garment_collisions = 1;
+int g_spring_garment_collisions = SPRING_DEFAULT_GARMENT_COLLISIONS;
 
 /* Vector math */
 static inline void v3_sub(const float *a, const float *b, float *out) {

@@ -31,7 +31,7 @@ ApplicationWindow {
     property var planting: runtime.foot_lock || ({enabled: false, supported: 0, pelvis_offset: 0, left: {supported: false, planted: false, weight: 0, error: 0}, right: {supported: false, planted: false, weight: 0, error: 0}})
     property bool canControl: bridge.connected && runtime.model_loaded
     readonly property bool activityBusy: bridge.speech.busy || bridge.chat.busy || bridge.busy
-    readonly property string activityStatus: bridge.speech.busy ? bridge.speech.status : bridge.chat.busy ? bridge.chat.status : bridge.status
+    readonly property string activityStatus: bridge.connected && !bridge.runtimeEnabled && bridge.runtimePhase === "suspended" ? "Suspended" : bridge.speech.busy ? bridge.speech.status : bridge.chat.busy ? bridge.chat.status : bridge.status
     property var playingEntry: bridge.animationFiles.find(entry => entry.path === runtime.animation_path)
     readonly property bool playbackEnabled: !playingEntry || playingEntry.enabled || bridge.previewAnimationPath === runtime.animation_path
     property var filteredAnimations: {
@@ -363,6 +363,11 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 ColumnLayout {
                                     anchors.fill: parent
+                                    Label {
+                                        objectName: "physicsSettingsScope"
+                                        text: "Physics belongs to this avatar and stays the same across animations. Save changes to keep them next time."
+                                        wrapMode: Text.Wrap; color: "#9eacc0"; Layout.fillWidth: true
+                                    }
                                     Switch { objectName: "garmentCollisionSwitch"; text: "Arm collisions for skirts & clothing"; checked: window.physics.garment_collisions; enabled: window.runtime.physics !== undefined; onToggled: bridge.command("set_spring", {garment_collisions: checked}) }
                                     Label { text: window.physics.garment_chains + " garment chains · " + window.physics.arm_colliders + " arm volumes (" + window.physics.generated_arm_colliders + " generated)"; color: "#9eacc0"; wrapMode: Text.Wrap; Layout.fillWidth: true }
                                     Label { text: window.physics.contacts + " contacts · residual overlap " + (window.physics.max_penetration * 1000).toFixed(1) + " mm"; color: window.physics.max_penetration > 0.005 ? "#ffc2c8" : "#9eacc0"; wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -376,8 +381,15 @@ ApplicationWindow {
                                     TuningSlider { Layout.fillWidth: true; label: "Clothing gravity"; value: window.runtime.spring.cloth_gravity; maximum: 3; onEdited: value => bridge.tune("set_spring", "cloth_gravity", value) }
                                     TuningSlider { Layout.fillWidth: true; label: "Clothing taper"; value: window.runtime.spring.cloth_taper; onEdited: value => bridge.tune("set_spring", "cloth_taper", value) }
                                     RowLayout {
-                                        Button { text: "Reset springs"; onClicked: bridge.command("reset_spring", {}) }
-                                        Button { text: "Save for this animation"; enabled: window.runtime.animation_path.length > 0; onClicked: bridge.command("save_tuning", {}); ToolTip.visible: hovered; ToolTip.text: "Save spring and seam settings alongside the animation" }
+                                        Button { objectName: "restartSpringsButton"; text: "Restart simulation"; onClicked: bridge.command("reset_spring", {}) }
+                                        Button { objectName: "resetPhysicsDefaultsButton"; text: "Restore app defaults"; enabled: !bridge.busy; onClicked: bridge.command("reset_physics", {}) }
+                                    }
+                                    RowLayout {
+                                        Button { objectName: "savePhysicsButton"; text: "Save for this avatar"; enabled: !bridge.busy; onClicked: bridge.command("save_physics", {}) }
+                                    }
+                                    Label {
+                                        text: "Restore app defaults also clears this avatar's saved physics profile. Other avatars are unaffected."
+                                        wrapMode: Text.Wrap; color: "#9eacc0"; Layout.fillWidth: true
                                     }
                                 }
                             }
@@ -402,6 +414,7 @@ ApplicationWindow {
                                     ComboBox { model: window.runtime.ozz_available ? ["ozz", "legacy"] : ["legacy"]; currentIndex: window.runtime.ozz_available && window.runtime.backend === "legacy" ? 1 : 0; onActivated: bridge.command("set_anim_backend", {backend: currentText}) }
                                     TuningSlider { Layout.fillWidth: true; label: "Transition duration (s)"; value: window.runtime.blend.duration; maximum: 3; onEdited: value => bridge.tune("set_blend", "duration", value) }
                                     TuningSlider { Layout.fillWidth: true; label: "Loop seam blend (s)"; value: window.runtime.blend.seam; onEdited: value => bridge.tune("set_blend", "seam", value) }
+                                    Button { text: "Save loop timing for this animation"; enabled: window.runtime.animation_path.length > 0 && !bridge.busy; onClicked: bridge.command("save_animation_tuning", {}) }
                                     ComboBox { model: ["No axis correction", "Automatic", "Rotate X 180°", "Rotate Y 180°", "Rotate Z 180°"]; currentIndex: window.runtime.correction; Layout.fillWidth: true; onActivated: bridge.command("set_anim_correction", {mode: currentIndex}) }
                                     Label { text: "Joint-group transition time multipliers"; font.bold: true }
                                     Label { text: "1 = normal duration · 0.5 = twice as fast · 2 = twice as long. Smooth transitions require the ozz backend."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: "#9eacc0" }
@@ -461,6 +474,12 @@ ApplicationWindow {
                                 text: "Disconnect controller"
                                 enabled: bridge.connected
                                 onClicked: bridge.disconnectRuntime()
+                            }
+                            Button {
+                                objectName: "runtimePowerButton"
+                                text: bridge.runtimeEnabled ? "Suspend avatar" : "Resume avatar"
+                                enabled: bridge.connected && bridge.runtimePhase !== "suspending" && bridge.runtimePhase !== "resuming"
+                                onClicked: bridge.setRuntimeEnabled(!bridge.runtimeEnabled)
                             }
                             Label { text: "Leave the renderer running for another controller."; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#9eacc0"; font.pixelSize: 12 }
                         }

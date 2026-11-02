@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real renderer/companion walking, completion, clamping and cancellation; no AI."""
 import argparse
+import ctypes
 from pathlib import Path
 import subprocess
 import shutil
@@ -75,6 +76,34 @@ def main():
             native([dict(action='set_window',x=a['x']+(a['width']-w['width'])//2,
                          y=a['y']+(a['height']-w['height'])//2)])
 
+        def input_rectangles():
+            class Rect(ctypes.Structure):
+                _fields_=[('x',ctypes.c_short),('y',ctypes.c_short),('w',ctypes.c_ushort),('h',ctypes.c_ushort)]
+            wid=int(subprocess.check_output(['xdotool','search','--pid',str(process.pid),
+                                             '--name','^VRM Overlay$'],text=True).split()[0])
+            x11,ext=ctypes.CDLL('libX11.so.6'),ctypes.CDLL('libXext.so.6')
+            x11.XOpenDisplay.argtypes=[ctypes.c_char_p];x11.XOpenDisplay.restype=ctypes.c_void_p
+            x11.XCloseDisplay.argtypes=[ctypes.c_void_p];x11.XFree.argtypes=[ctypes.c_void_p]
+            x11.XDefaultRootWindow.argtypes=[ctypes.c_void_p];x11.XDefaultRootWindow.restype=ctypes.c_ulong
+            x11.XTranslateCoordinates.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_int,ctypes.c_int,ctypes.POINTER(ctypes.c_int),ctypes.POINTER(ctypes.c_int),ctypes.POINTER(ctypes.c_ulong)]
+            ext.XShapeGetRectangles.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_int,ctypes.POINTER(ctypes.c_int),ctypes.POINTER(ctypes.c_int)]
+            ext.XShapeGetRectangles.restype=ctypes.POINTER(Rect)
+            display=x11.XOpenDisplay(None);assert display
+            try:
+                count,order=ctypes.c_int(),ctypes.c_int()
+                data=ext.XShapeGetRectangles(display,wid,2,ctypes.byref(count),ctypes.byref(order))
+                ox,oy,child=ctypes.c_int(),ctypes.c_int(),ctypes.c_ulong()
+                x11.XTranslateCoordinates(display,wid,x11.XDefaultRootWindow(display),0,0,ctypes.byref(ox),ctypes.byref(oy),ctypes.byref(child))
+                rectangles=[(ox.value+r.x,oy.value+r.y,r.w,r.h) for r in data[:count.value]]
+                x11.XFree(data)
+                return rectangles
+            finally:x11.XCloseDisplay(display)
+
+        def has_onscreen_input():
+            a=bridge.state['workarea']
+            return any(x<a['x']+a['width'] and x+w>a['x'] and y<a['y']+a['height'] and y+h>a['y']
+                       for x,y,w,h in input_rectangles())
+
         def finish(identifier):
             records, sizes = [], set()
             captured = False
@@ -138,11 +167,37 @@ def main():
                 assert abs(status['target_x']-target)<=.6,status
                 assert not status['clamped'],status
                 print('absolute',status,flush=True)
-            job=call('avatar_walk',x=-100000)
-            status,_=finish(job['id'])
-            assert status['clamped'] and abs(status['x']-status['target_x'])<=2,status
-            assert status['requested_x']==-100000,status
-            print('absolute clamped',status,flush=True)
+            for side in ('left','right'):
+                w,a=bridge.state['window'],bridge.state['workarea']
+                near=a['x']+30 if side=='left' else a['x']+a['width']-w['width']-30
+                native([dict(action='set_window',x=near,y=w['y'])])
+                target=a['x']-w['width']/2-80 if side=='left' else a['x']+a['width']+w['width']/2+80
+                job=call('avatar_walk',x=target)
+                status,_=finish(job['id'])
+                assert not status['clamped'] and abs(status['x']-target)<=2,status
+                assert abs(status['target_x']-target)<.01,status
+                # Remain at the offscreen destination after normal idle fitting.
+                QTest.qWait(600);native([dict(action='get_state')])
+                w=bridge.state['window']
+                assert abs(w['x']+w['width']/2-target)<=2,w
+                if args.backend=='x11' and shutil.which('xdotool'):
+                    assert not has_onscreen_input(),'Offscreen avatar left a clickable strip'
+                print('offscreen '+side,status,flush=True)
+                job=call('avatar_walk',direction=side,distance=240)
+                outward,_=finish(job['id'])
+                assert outward['clamped'] and outward['distance']<=1,outward
+                inward='right' if side=='left' else 'left'
+                job=call('avatar_walk',direction=inward,distance=240)
+                status,_=finish(job['id'])
+                assert abs(abs(status['actual_distance'])-240)<=2,status
+                # Walk back onto the canvas using the same absolute API.
+                # Pick a nearby onscreen destination rather than crossing the output.
+                target=a['x']+w['width']/2+80 if side=='left' else a['x']+a['width']-w['width']/2-80
+                job=call('avatar_walk',x=target)
+                status,_=finish(job['id'])
+                assert abs(status['x']-target)<=2 and not status['clamped'],status
+                if args.backend=='x11' and shutil.which('xdotool'):
+                    assert has_onscreen_input(),'Returning avatar did not restore its input shape'
             center()
             w,a=bridge.state['window'],bridge.state['workarea']
             native([dict(action='set_window',x=a['x']+a['width']-w['width']-80,y=w['y'])])
@@ -164,6 +219,32 @@ def main():
             wait(lambda:not bridge.walking.busy)
             assert bridge.walking.jobs[job['id']]['state']=='cancelled'
             assert bridge.state['animation_path']==str(idle)
+            # Suspension stops both simulation and presentation, retaining IPC.
+            call('avatar_suspend')
+            wait(lambda:bridge.power.phase=='suspended' and not bridge.busy)
+            frozen=native([dict(action='get_state')])
+            assert frozen['suspended'] and not frozen['visible'] and frozen['frame_rate']==0,frozen
+            client.close();QTest.qWait(450)
+            assert not call('avatar_runtime_status')['enabled']
+            still=native([dict(action='get_state')])
+            for field in ('presented_frames','simulation_updates'):
+                assert still['frame_timing'][field]==frozen['frame_timing'][field],field
+            assert still['time']==frozen['time']
+            assert not call('avatar_capabilities')['walking']['available']
+            call('avatar_resume')
+            wait(lambda:bridge.power.phase=='running' and not bridge.busy)
+            resumed=bridge.state
+            assert resumed['visible'] and resumed['playing'] and not resumed['suspended']
+            assert (resumed['time']-frozen['time'])%resumed['duration']<.25,'Suspension caused time catch-up'
+            QTest.qWait(250)
+            live=native([dict(action='get_state')])
+            assert live['frame_timing']['presented_frames']>frozen['frame_timing']['presented_frames']
+            assert live['frame_timing']['simulation_updates']>frozen['frame_timing']['simulation_updates']
+            native([dict(action='pause')])
+            call('avatar_suspend');wait(lambda:bridge.power.phase=='suspended' and not bridge.busy)
+            call('avatar_resume');wait(lambda:bridge.power.phase=='running' and not bridge.busy)
+            assert not bridge.state['playing'],'Resume started manually paused playback'
+            print('Runtime suspend/resume passed',flush=True)
             print('Walking smoke passed',flush=True)
         except BaseException:
             log.flush();log.seek(0)

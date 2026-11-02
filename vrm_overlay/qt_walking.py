@@ -9,6 +9,7 @@ import uuid
 from PySide6.QtCore import QObject, QTimer
 
 from .avatar_catalog import STARTER
+from .companion import AvatarError
 from .pose_routes import current_pose
 
 TERMINAL = {'completed', 'cancelled', 'failed'}
@@ -44,18 +45,35 @@ class WalkingController(QObject):
     def available(self):
         r = self.runtime
         return (r.connected and r.state.get('humanoid', False) and r.state.get('model_loaded', False)
+                and not (hasattr(r,'power') and r.power.blocked)
                 and r.visibility.wanted and r.visibility.phase == 'visible')
 
     @staticmethod
     def public(job):
-        return {k: job[k] for k in ('id', 'state', 'error', 'mode', 'direction', 'requested_distance',
+        return dict({k: job[k] for k in ('id', 'state', 'error', 'reason', 'mode', 'direction', 'requested_distance',
                 'distance', 'actual_distance', 'clamped', 'progress', 'estimated_duration_seconds',
-                'remaining_seconds', 'created_at', 'start_x', 'requested_x', 'target_x', 'x')}
+                'remaining_seconds', 'created_at', 'start_x', 'requested_x', 'target_x', 'x')},
+                    kind='motion', done=job['state'] in TERMINAL)
+
+    def readiness(self):
+        r = self.runtime
+        if not self.available:
+            return dict(ready=False, code='avatar_unavailable', message='Load a humanoid, wake it and show it before walking.')
+        if self.busy or r.busy:
+            return dict(ready=False, code='body_busy', message='Wait for the current operation or use avatar_stop for your own work.')
+        if current_pose(r.state, r._files) != 'standing' or (r._motion and r._motion['mode'] in ('startup','transition','exit')):
+            return dict(ready=False, code='not_standing', message='Let the avatar return to a standing idle before walking.')
+        if not Path(self.gait).is_file() or not Path(self.fallback_idle).is_file():
+            return dict(ready=False, code='gait_unavailable', message='Install the bundled humanoid walk and idle animations.')
+        idle = next((e for e in r._idle_entries() if e.get('entry_pose','standing')==e.get('exit_pose','standing')=='standing'), None)
+        if not r._animation_is_enabled(self.gait) or not r._animation_is_enabled(idle['path'] if idle else self.fallback_idle):
+            return dict(ready=False, code='standing_idle_unavailable', message='Enable the walk and a standing idle in Studio → Animations.')
+        return dict(ready=True)
 
     def status(self, owner, identifier):
         job = self.jobs.get(identifier)
         if job is None or job['owner'] != owner:
-            raise ValueError('Motion not found in this agent session.')
+            raise AvatarError('job_not_found', 'Motion not found in this agent session. Do not reuse IDs after reconnecting.')
         return self.public(job)
 
     def start(self, owner, direction=None, distance=None, *, x=None, external=True):
@@ -71,13 +89,17 @@ class WalkingController(QObject):
             if direction not in ('left', 'right') or type(distance) not in (int, float) or not 24 <= distance <= 1600 or not math.isfinite(distance):
                 raise ValueError('Choose left or right and a distance of 24–1600 screen units.')
         if external and not r.externalAgent:
-            raise ValueError('Select External agent as the conversation source in Studio.')
+            raise AvatarError('external_agent_disabled', 'In Studio select Speech → Conversation → External agent (MCP).')
+        if hasattr(r,'power') and r.power.blocked:
+            raise AvatarError('suspended', 'Wake the avatar before walking.', dict(tool='avatar_set_runtime', arguments=dict(enabled=True)))
         if not self.available:
-            raise ValueError('Connect, load a humanoid and summon it before walking.')
+            if not r.visibility.wanted:
+                raise AvatarError('hidden', 'Show the avatar before walking.', dict(tool='avatar_set_visibility', arguments=dict(visible=True)))
+            raise AvatarError('avatar_unavailable', 'Connect, load a humanoid and summon it before walking.')
         if self.busy or r.busy:
-            raise ValueError('Wait for the current motion or operation to finish, or cancel it first.')
+            raise AvatarError('body_busy', 'Wait for the current motion or operation to finish, or cancel it first.')
         if current_pose(r.state, r._files) != 'standing' or (r._motion and r._motion['mode'] in ('startup', 'transition', 'exit')):
-            raise ValueError('Let the avatar return to a standing idle before walking.')
+            raise AvatarError('not_standing', 'Let the avatar return to a standing idle before walking.')
         window = r.state.get('window', {})
         if absolute and not window.get('width'):
             raise ValueError('Wait for a current avatar position before walking to an absolute x.')
@@ -95,10 +117,8 @@ class WalkingController(QObject):
         idle = next((e for e in r._idle_entries() if e.get('entry_pose', 'standing') == e.get('exit_pose', 'standing') == 'standing'), None)
         idle_path = idle['path'] if idle else self.fallback_idle
         if not r._animation_is_enabled(idle_path):
-            raise ValueError('Enable a standing idle animation before walking.')
-        r.presentations.cancel_all()
+            raise AvatarError('standing_idle_unavailable', 'Enable a standing idle animation in Studio → Animations before walking.')
         r.chat.stop()
-        r.speech.stop()
         r._flush_tuning()
         r._invalidate_motion()
         while len(self.jobs) >= 128:
@@ -109,7 +129,7 @@ class WalkingController(QObject):
         speed = max(20, r.state.get('avatar_height_pixels', 300) * .45 / cycle)
         blend = min(.45, max(0, r.state['blend']['duration']))
         estimate = distance / speed + .65 + blend
-        job = dict(id='walk_' + uuid.uuid4().hex, owner=owner, state='preparing', error='',
+        job = dict(id='walk_' + uuid.uuid4().hex, owner=owner, state='preparing', error='', reason='',
                    mode='absolute' if absolute else 'relative', start_x=start_x, requested_x=x if absolute else start_x+delta,
                    target_x=x if absolute else start_x+delta, x=start_x,
                    direction=direction, requested_distance=distance, distance=distance, actual_distance=0,
@@ -118,6 +138,7 @@ class WalkingController(QObject):
                    saved_speed=max(.1, min(3, r.state['speed'])), deadline_ns=time.monotonic_ns() + int(max(180, estimate*2+30)*1e9),
                    settle_revision=None)
         self.jobs[job['id']] = self.active = job
+        r.presentations.cancel_gestures()
         commands = r._animation_commands(self.gait, loop=True, duration=.2)
         commands[0]['neutral_facing'] = True
         commands[-1]['speed'] = 1
@@ -140,7 +161,7 @@ class WalkingController(QObject):
         if job is None:
             return
         if not r.connected or r.state['model_path'] != job['model']:
-            self.finish(job, 'cancelled')
+            self.finish(job, 'cancelled', reason='configuration_changed')
             return
         if not r._animation_is_enabled(self.gait) or not r._animation_is_enabled(job['idle']):
             self.cancel_current(restore=False)
@@ -183,7 +204,7 @@ class WalkingController(QObject):
                 if time.monotonic_ns() > job['arrival_deadline_ns']:
                     self.fail(job, 'The desktop prevented the avatar reaching its destination.')
         elif phase == 'cancelled':
-            self.cancel(job['owner'], job['id'])
+            self.cancel(job['owner'], job['id'], reason=native.get('reason') or 'renderer_control')
         elif phase in ('preparing', 'turning', 'walking', 'turning_back'):
             job['state'] = phase
 
@@ -200,7 +221,9 @@ class WalkingController(QObject):
                                   done=lambda _reply: job.update(settle_revision=r._state_revision),
                                   failed=lambda message: self.fail(job, message), guard=lambda: self.active is job)
 
-    def finish(self, job, state, error=''):
+    def finish(self, job, state, error='', *, reason=''):
+        if reason and not job['reason']:
+            job['reason'] = reason
         job.update(state=state, error=error, remaining_seconds=0)
         if state == 'completed':
             job['progress'] = 1
@@ -215,13 +238,15 @@ class WalkingController(QObject):
         self.cancel(job['owner'], job['id'], restore=False)
         self.finish(job, 'failed', message)
 
-    def cancel(self, owner, identifier, *, restore=True):
+    def cancel(self, owner, identifier, *, restore=True, reason='agent_cancel'):
         self.status(owner, identifier)
         job, r = self.jobs[identifier], self.runtime
         if not restore:
             job['restore_on_cancel'] = False
         if job['state'] in TERMINAL or job['state'] == 'cancelling':
             return self.public(job)
+        if not job['reason']:
+            job['reason'] = reason
         job['restore_on_cancel'] = restore
         job['state'] = 'cancelling'
         # Invalidate outstanding load/play/start commands before queuing stop.
@@ -241,13 +266,13 @@ class WalkingController(QObject):
             self.finish(job, 'cancelled')
         return self.public(job)
 
-    def cancel_current(self, *, restore=False):
+    def cancel_current(self, *, restore=False, reason='local_control'):
         if self.active and not self.owned:
-            self.cancel(self.active['owner'], self.active['id'], restore=restore)
+            self.cancel(self.active['owner'], self.active['id'], restore=restore, reason=reason)
 
-    def cancel_owner(self, owner):
+    def cancel_owner(self, owner, reason='owner_disconnected'):
         if self.active and self.active['owner'] == owner:
-            self.cancel_current(restore=True)
+            self.cancel_current(restore=True, reason=reason)
 
     def local(self, direction):
         try:

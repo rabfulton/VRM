@@ -230,6 +230,10 @@ class ChatController(QObject):
 
     @Slot(str)
     def send(self, text):
+        if hasattr(self._runtime,'power') and self._runtime.power.blocked:
+            self._error = 'Resume the avatar before starting a conversation.'
+            self.changed.emit()
+            return
         if hasattr(self._runtime, 'visibility') and not self._runtime.visibility.wanted:
             self._error = 'Summon the avatar before starting a conversation.'
             self.changed.emit()

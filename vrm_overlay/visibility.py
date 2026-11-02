@@ -4,6 +4,7 @@ import time
 from PySide6.QtCore import QObject, QTimer
 
 from .pose_routes import current_pose, transition_route
+from .companion import AvatarError
 
 
 class AvatarVisibility(QObject):
@@ -21,10 +22,12 @@ class AvatarVisibility(QObject):
 
     def status(self):
         return dict(visible=bool(self.runtime.state.get('visible', True)),
-                    requested_visible=self.wanted, phase=self.phase)
+                    requested_visible=self.wanted, phase=self.phase, generation=self.generation)
 
     def change(self, visible):
         r = self.runtime
+        if hasattr(r,'power') and r.power.blocked:
+            raise AvatarError('suspended', 'Wake the avatar before changing visibility.', dict(tool='avatar_set_runtime', arguments=dict(enabled=True)))
         if not r.connected or not r.state['model_loaded']:
             raise ValueError('Connect and load an avatar first.')
         settled_mismatch = self.phase in ('visible', 'hidden') and bool(r.state.get('visible', True)) != visible
@@ -33,7 +36,9 @@ class AvatarVisibility(QObject):
         self.generation += 1
         token = self.generation
         self.wanted = visible
-        r.presentations.cancel_all()
+        reason = 'summoned' if visible else 'hidden'
+        r.presentations.cancel_all(reason=reason)
+        r.walking.cancel_current(reason=reason)
         r.chat.stop()
         r.speech.stop()
         r._invalidate_motion()

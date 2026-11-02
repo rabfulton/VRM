@@ -23,6 +23,7 @@ typedef struct {
     void (*set_callbacks)(PlatformWindow *win, PlatformCallbacks *cb);
     void (*set_always_on_top)(PlatformWindow *win, bool on_top);
     void (*move_window)(PlatformWindow *win, int x, int y);
+    void (*move_window_unconstrained)(PlatformWindow *win, int x, int y);
     void (*resize_window)(PlatformWindow *win, int w, int h);
     void (*set_window_rect)(PlatformWindow *win, int x, int y, int w, int h);
     void (*show_window)(PlatformWindow *win);
@@ -82,6 +83,7 @@ void wayland_get_cursor_pos(PlatformWindow *win, double *x, double *y);
 void wayland_set_callbacks(PlatformWindow *win, PlatformCallbacks *cb);
 void wayland_set_always_on_top(PlatformWindow *win, bool on_top);
 void wayland_move_window(PlatformWindow *win, int x, int y);
+void wayland_move_window_unconstrained(PlatformWindow *win, int x, int y);
 void wayland_resize_window(PlatformWindow *win, int w, int h);
 void wayland_set_window_rect(PlatformWindow *win, int x, int y, int w, int h);
 void wayland_show_window(PlatformWindow *win);

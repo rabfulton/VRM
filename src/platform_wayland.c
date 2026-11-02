@@ -49,7 +49,7 @@ struct PlatformWindow {
 
     PlatformCallbacks cb;
     int scene_width, scene_height;
-    bool visible, input_dirty;
+    bool visible, input_dirty, allow_offscreen_x;
     double pointer_x, pointer_y;
     struct wl_seat *seat;
     struct wl_pointer *pointer;
@@ -124,7 +124,7 @@ static void configure(void *data, struct zwlr_layer_surface_v1 *layer,
     if(p->menu && (p->width!=(int)width || p->height!=(int)height))close_menu(p);
     p->width = (int)width;
     p->height = (int)height;
-    if (p->x > p->width - 40) p->x = p->width - p->scene_width;
+    if (!p->allow_offscreen_x && p->x > p->width - 40) p->x = p->width - p->scene_width;
     if (p->y > p->height - 40) p->y = p->height - p->scene_height;
     p->input_dirty = true;
     p->configured = true;
@@ -588,14 +588,25 @@ void wayland_set_always_on_top(PlatformWindow *p,bool on_top) {
 }
 void wayland_move_window(PlatformWindow *p,int x,int y) {
     /* Keep a reachable part of the viewport on the selected output. */
+    p->allow_offscreen_x=false;
     p->x=x < 40-p->scene_width ? 40-p->scene_width : x > p->width-40 ? p->width-40 : x;
+    p->y=y < 40-p->scene_height ? 40-p->scene_height : y > p->height-40 ? p->height-40 : y;
+    p->input_dirty=true;
+}
+void wayland_move_window_unconstrained(PlatformWindow *p,int x,int y) {
+    p->allow_offscreen_x=true;
+    p->x=x;
     p->y=y < 40-p->scene_height ? 40-p->scene_height : y > p->height-40 ? p->height-40 : y;
     p->input_dirty=true;
 }
 void wayland_resize_window(PlatformWindow *p,int w,int h) {
     if (w>0 && h>0 && w<=4096 && h<=4096) { p->scene_width=w; p->scene_height=h; }
 }
-void wayland_set_window_rect(PlatformWindow *p,int x,int y,int w,int h) { wayland_resize_window(p,w,h); wayland_move_window(p,x,y); }
+void wayland_set_window_rect(PlatformWindow *p,int x,int y,int w,int h) {
+    wayland_resize_window(p,w,h);
+    if(p->allow_offscreen_x)wayland_move_window_unconstrained(p,x,y);
+    else wayland_move_window(p,x,y);
+}
 void wayland_show_window(PlatformWindow *p) { p->visible=true; p->input_dirty=true; if (!p->frame) p->ready=true; }
 void wayland_hide_window(PlatformWindow *p) {
     close_menu(p); cancel_drag(p); p->visible=false; p->input_dirty=true;
@@ -672,6 +683,7 @@ const PlatformBackend platform_wayland_backend = {
     .set_callbacks = wayland_set_callbacks,
     .set_always_on_top = wayland_set_always_on_top,
     .move_window = wayland_move_window,
+    .move_window_unconstrained = wayland_move_window_unconstrained,
     .resize_window = wayland_resize_window,
     .set_window_rect = wayland_set_window_rect,
     .show_window = wayland_show_window,

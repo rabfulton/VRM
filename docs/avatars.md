@@ -26,6 +26,23 @@ saves the current external model, including one previously opened with `--model`
 Imports copy the model: deleting/moving the downloaded original afterwards does
 not remove the installed copy. Reimporting identical content reuses its install.
 Importing alone does not interrupt the current avatar or its playback.
+Revised models are separate imports: select the new version, then remove the old
+one when it is no longer needed. Updating a source file does not replace an
+existing imported copy.
+
+## Remove an import
+
+Open **My avatars**, select an imported model and choose **Remove avatar…**.
+Confirm **Remove** to delete that library entry and its copied model, resources,
+thumbnail and notices. The original downloaded file or ZIP is untouched. Cancel
+keeps the import; you can reimport the original later.
+
+Removing an inactive entry leaves the current companion alone. Removing the
+active avatar switches to a bundled avatar when available, preserving hidden
+or suspended state. Without bundled assets the renderer unloads the removed
+avatar and clears its saved selection. While disconnected, removal updates the
+saved selection without starting the renderer. Discover entries cannot be removed
+through this control. User animation libraries remain intact.
 
 ## Formats and presentation
 

@@ -19,6 +19,10 @@ struct PlatformWindow {
     GLFWwindow *glfw;
     PlatformCallbacks cb;
     bool show_pending;
+    bool scripted_x;
+    int scene_x, input_offset;
+    Pixmap input_bitmap;
+    Region input_region;
 #ifdef GLFW_EXPOSE_NATIVE_X11
     Display *x_display;
     Window x_window;
@@ -28,6 +32,35 @@ struct PlatformWindow {
 };
 
 static int glfw_inited = 0;
+
+/* A managed X11 window may be forced to retain a few visible pixels. Keep
+ * scripted viewport placement independent of that WM policy, compensating in
+ * both presentation and input. No WM frames or ownership flags are changed. */
+static int scene_offset(PlatformWindow *win) {
+    if(!win->scripted_x)return 0;
+    int x,y;glfwGetWindowPos(win->glfw,&x,&y);
+    return win->scene_x-x;
+}
+
+static void apply_input_offset(PlatformWindow *win,int dx,bool force) {
+    if(!force && dx==win->input_offset)return;
+    int w,h;glfwGetWindowSize(win->glfw,&w,&h);
+    if(dx<=-w || dx>=w)
+        XShapeCombineRectangles(win->x_display,win->x_window,ShapeInput,0,0,NULL,0,ShapeSet,Unsorted);
+    else if(win->input_bitmap)
+        XShapeCombineMask(win->x_display,win->x_window,ShapeInput,dx,0,win->input_bitmap,ShapeSet);
+    else if(win->input_region)
+        XShapeCombineRegion(win->x_display,win->x_window,ShapeInput,dx,0,win->input_region,ShapeSet);
+    else
+        XShapeCombineMask(win->x_display,win->x_window,ShapeInput,0,0,None,ShapeSet);
+    win->input_offset=dx;
+}
+
+static void clear_input_source(PlatformWindow *win) {
+    if(win->input_bitmap)XFreePixmap(win->x_display,win->input_bitmap);
+    if(win->input_region)XDestroyRegion(win->input_region);
+    win->input_bitmap=None;win->input_region=NULL;
+}
 
 static void glfw_error_cb(int err, const char *desc) {
     fprintf(stderr, "GLFW error %d: %s\n", err, desc);
@@ -40,7 +73,7 @@ static void glfw_resize_cb(GLFWwindow *w, int width, int height) {
 
 static void glfw_cursor_cb(GLFWwindow *w, double x, double y) {
     PlatformWindow *win = glfwGetWindowUserPointer(w);
-    if (win && win->cb.on_mouse_move) win->cb.on_mouse_move(x, y, win->cb.user_data);
+    if (win && win->cb.on_mouse_move) win->cb.on_mouse_move(x-scene_offset(win), y, win->cb.user_data);
 }
 
 static void glfw_mouse_cb(GLFWwindow *w, int button, int action, int mods) {
@@ -130,6 +163,7 @@ PlatformWindow *x11_create_window(int width, int height, const char *title, bool
 
 void x11_destroy_window(PlatformWindow *win) {
     if (!win) return;
+    clear_input_source(win);
     glfwDestroyWindow(win->glfw);
     free(win);
 }
@@ -164,6 +198,7 @@ void x11_get_content_scale(PlatformWindow *win, float *xscale, float *yscale) {
 
 void x11_get_window_pos(PlatformWindow *win, int *x, int *y) {
     glfwGetWindowPos(win->glfw, x, y);
+    if(win->scripted_x)*x=win->scene_x;
 }
 
 void x11_get_primary_workarea(int *x, int *y, int *w, int *h) {
@@ -202,6 +237,7 @@ void x11_make_context_current(PlatformWindow *win) {
 
 void x11_get_cursor_pos(PlatformWindow *win, double *x, double *y) {
     glfwGetCursorPos(win->glfw, x, y);
+    *x-=scene_offset(win);
 }
 
 void x11_set_callbacks(PlatformWindow *win, PlatformCallbacks *cb) {
@@ -213,7 +249,14 @@ void x11_set_always_on_top(PlatformWindow *win, bool on_top) {
 }
 
 void x11_move_window(PlatformWindow *win, int x, int y) {
+    win->scripted_x=false;
     glfwSetWindowPos(win->glfw, x, y);
+    apply_input_offset(win,0,true);
+}
+
+static void x11_move_window_unconstrained(PlatformWindow *win,int x,int y) {
+    win->scripted_x=true;win->scene_x=x;
+    glfwSetWindowPos(win->glfw,x,y);
 }
 
 void x11_resize_window(PlatformWindow *win, int w, int h) {
@@ -221,6 +264,7 @@ void x11_resize_window(PlatformWindow *win, int w, int h) {
 }
 
 void x11_set_window_rect(PlatformWindow *win, int x, int y, int w, int h) {
+    if(win->scripted_x)win->scene_x=x;
     /* Let the WM apply the new centre and size in one ConfigureRequest. Two
      * requests expose an intermediate, incorrectly positioned surface. */
     XMoveResizeWindow(win->x_display,win->x_window,x,y,(unsigned)w,(unsigned)h);
@@ -249,16 +293,18 @@ void x11_set_input_region(PlatformWindow *win, int x, int y, int w, int h) {
     win->input_rect_valid = true;
     win->input_rect[0] = x; win->input_rect[1] = y;
     win->input_rect[2] = w; win->input_rect[3] = h;
+    clear_input_source(win);
     XRectangle rect = { (short)x, (short)y, (unsigned short)w, (unsigned short)h };
     Region region = XCreateRegion();
     XUnionRectWithRegion(&rect, region, region);
-    XShapeCombineRegion(win->x_display, win->x_window, ShapeInput, 0, 0, region, ShapeSet);
-    XDestroyRegion(region);
+    win->input_region=region;
+    apply_input_offset(win,scene_offset(win),true);
 }
 
 void x11_clear_input_region(PlatformWindow *win) {
     if (!win->x_display || !win->x_window) return;
-    XShapeCombineMask(win->x_display, win->x_window, ShapeInput, 0, 0, None, ShapeSet);
+    clear_input_source(win);
+    apply_input_offset(win,scene_offset(win),true);
     win->input_rect_valid = false;
 }
 
@@ -268,8 +314,9 @@ void x11_set_input_mask(PlatformWindow *win, const unsigned char *bits, int widt
     if (!bits || width<=0 || height<=0) { bits=&empty; width=height=1; }
     Pixmap mask=XCreateBitmapFromData(win->x_display,win->x_window,(const char *)bits,width,height);
     if (!mask) return;
-    XShapeCombineMask(win->x_display,win->x_window,ShapeInput,0,0,mask,ShapeSet);
-    XFreePixmap(win->x_display,mask);
+    clear_input_source(win);
+    win->input_bitmap=mask;
+    apply_input_offset(win,scene_offset(win),true);
     win->input_rect_valid=false;
 }
 
@@ -280,6 +327,7 @@ void x11_set_input_regions(PlatformWindow *win, const PlatformRect *rects, int r
         return;
     }
     win->input_rect_valid = false;
+    clear_input_source(win);
     Region region = XCreateRegion();
     for (int i = 0; i < rect_count; i++) {
         XRectangle rect = {
@@ -290,20 +338,24 @@ void x11_set_input_regions(PlatformWindow *win, const PlatformRect *rects, int r
         };
         XUnionRectWithRegion(&rect, region, region);
     }
-    XShapeCombineRegion(win->x_display, win->x_window, ShapeInput, 0, 0, region, ShapeSet);
-    XDestroyRegion(region);
+    win->input_region=region;
+    apply_input_offset(win,scene_offset(win),true);
 }
 
 bool x11_frame_ready(PlatformWindow *win) { (void)win; return true; }
 bool x11_open_menu(PlatformWindow *win) { (void)win; return false; }
 void x11_configure_menu(PlatformWindow *win,const GemMenu *menu) { (void)win;(void)menu; }
 void x11_present(PlatformWindow *win, unsigned int source, int width, int height) {
-    (void)win;
     if (!source) return;
+    int dx=scene_offset(win),w,h;glfwGetWindowSize(win->glfw,&w,&h);
+    int offset=w>0?(int)((double)dx*width/w):0;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    glBlitFramebuffer(0,0,width,height,offset,0,offset+width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    apply_input_offset(win,dx,false);
 }
 
 const PlatformBackend platform_x11_backend = {
@@ -328,6 +380,7 @@ const PlatformBackend platform_x11_backend = {
     .set_callbacks = x11_set_callbacks,
     .set_always_on_top = x11_set_always_on_top,
     .move_window = x11_move_window,
+    .move_window_unconstrained = x11_move_window_unconstrained,
     .resize_window = x11_resize_window,
     .set_window_rect = x11_set_window_rect,
     .show_window = x11_show_window,

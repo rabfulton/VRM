@@ -3,6 +3,12 @@
 domovushka studio is a separate Python/PySide6 application controlled through JSON IPC.
 The renderer owns a single transparent avatar window.
 
+The **Log** tab's **Suspend avatar / Resume avatar** control stops/re-enables
+rendering and simulation while retaining the connection and loaded assets. The
+footer shows **Suspended** and zero FPS. It shares the MCP runtime controls;
+see [suspension and recovery](runtime-power.md). The configured avatar shortcut
+can wake and show a suspended companion.
+
 The Speech tab’s **Conversation** selector chooses Built-in chat or External agent
 (MCP). External mode uses your agent’s own chat interface and disables the built-in
 Chat button; Studio continues to configure the avatar and voice. **Stop external
@@ -121,11 +127,15 @@ runtime preserves its current model, playback and behaviour state.
 - Behaviours: automatic blink switch/rate/duration, automatic lip sync, audio playback/cancel,
   expression name/weight/application and clearing all expressions.
 - Physics: garment/arm collisions, collider counts/contact residuals, spring and
-  clothing profile parameters, reset, and save spring/seam
-  tuning beside the current animation. Group transition multipliers and the garment collision policy are session controls.
+  clothing parameters. These belong to the **avatar**, and remain unchanged when
+  animations switch. **Save for this avatar** persists the profile; **Restore app
+  defaults** clears that avatar's saved profile and restores all Physics controls.
+  **Restart simulation** only resets the simulated chains, preserving tuning.
+  See [model physics profiles](physics.md) for defaults, storage and legacy settings.
 - Animation: automatic foot planting with left/right contact diagnostics, ozz/legacy
   backend, coordinate correction, transition/seam times and
-  per-joint-group transition time multipliers.
+  per-joint-group transition time multipliers. **Save loop timing for this
+  animation** persists seam timing; transition/group multipliers are session controls.
 - View: visibility, floating window, [geometry-based animation fitting](window-fitting.md),
   shader, scale and camera. The viewport expands for wide/displaced poses while
   preserving the figure's pixel size.

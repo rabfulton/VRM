@@ -31,6 +31,7 @@
 #include "renderer.h"
 #include "settings.h"
 #include "spring_bones.h"
+#include "physics_config.h"
 #include "viseme.h"
 
 #ifdef VRM_USE_OZZ
@@ -60,6 +61,8 @@ typedef struct {
   GLuint msaa_fbo, msaa_color, msaa_depth;
   int msaa_samples, fb_width, fb_height;
   bool visible, always_on_top, model_loaded, auto_resize, running;
+  bool suspended;
+  uint64_t presented_frames,simulation_updates;
   GltfBounds clip_bounds;
   float fit_zoom;
   double last_time;
@@ -70,6 +73,9 @@ typedef struct {
   float frame_rate;
   WalkMotion walk;
   char walk_id[49];
+  char walk_cancel_reason[32];
+  uint32_t user_interaction_seq;
+  char user_interaction_reason[32];
   bool walk_pending,walk_started;
   bool walk_absolute;
   double walk_target_x;
@@ -118,11 +124,13 @@ extern float g_anim_seam_blend_time_default;
 
 static void build_view_with_model_transform(float out_view[16]);
 static bool model_hit_test(int x, int y);
-static bool save_springs_to_config(void);
+static bool save_physics(void);
+static bool save_animation_tuning(void);
 static bool walking(void) { return app.walk_pending || walk_motion_active(&app.walk); }
 static void cancel_walk(void) {
   bool active=walking();
   if(active) {
+    snprintf(app.walk_cancel_reason,sizeof(app.walk_cancel_reason),"renderer_control");
     app.walk_pending=false;
     walk_motion_cancel(&app.walk);
     app.model_rotation[1]=(float)app.walk.base_yaw;
@@ -131,6 +139,15 @@ static void cancel_walk(void) {
     app.animator.speed=app.walk_saved_speed;
   }
   if(app.walk_id[0])app.walk.phase=WALK_CANCELLED;
+}
+
+static void user_interrupt(const char *reason) {
+  app.user_interaction_seq++;
+  snprintf(app.user_interaction_reason,sizeof(app.user_interaction_reason),"%s",reason);
+  if(walking()) {
+    cancel_walk();
+    snprintf(app.walk_cancel_reason,sizeof(app.walk_cancel_reason),"%s",reason);
+  }
 }
 
 static void set_always_on_top(bool enabled) {
@@ -226,26 +243,29 @@ static void respond_frame_bounds(int id) {
   free(json); cJSON_Delete(data);
 }
 
-static bool save_springs_to_config(void) {
+static PhysicsConfig current_physics(void) {
+  return (PhysicsConfig){g_spring_stiffness,g_spring_drag,g_spring_gravity,
+    g_spring_cloth_stiffness,g_spring_cloth_drag,g_spring_cloth_gravity,g_spring_cloth_taper,
+    g_spring_cloth_mode,g_spring_garment_collisions};
+}
+
+static void apply_physics(const PhysicsConfig *cfg) {
+  g_spring_stiffness=cfg->stiffness;g_spring_drag=cfg->drag;g_spring_gravity=cfg->gravity;
+  g_spring_cloth_stiffness=cfg->cloth_stiffness;g_spring_cloth_drag=cfg->cloth_drag;
+  g_spring_cloth_gravity=cfg->cloth_gravity;g_spring_cloth_taper=cfg->cloth_taper;
+  g_spring_cloth_mode=cfg->cloth_mode;g_spring_garment_collisions=cfg->garment_collisions;
+}
+
+static bool save_physics(void) {
+  if (!app.model_loaded) return false;
+  PhysicsConfig cfg=current_physics();
+  return physics_config_save(SETTINGS_PATH,app.current_model_path,&cfg);
+}
+
+static bool save_animation_tuning(void) {
   if (!app.has_current_anim)
     return false;
   AnimConfig cfg = {0};
-  cfg.spring_stiffness = g_spring_stiffness;
-  cfg.spring_drag = g_spring_drag;
-  cfg.spring_gravity = g_spring_gravity;
-  cfg.has_spring_stiffness = true;
-  cfg.has_spring_drag = true;
-  cfg.has_spring_gravity = true;
-  cfg.spring_cloth_mode = (float)g_spring_cloth_mode;
-  cfg.spring_cloth_stiffness = g_spring_cloth_stiffness;
-  cfg.spring_cloth_drag = g_spring_cloth_drag;
-  cfg.spring_cloth_gravity = g_spring_cloth_gravity;
-  cfg.spring_cloth_taper = g_spring_cloth_taper;
-  cfg.has_spring_cloth_mode = true;
-  cfg.has_spring_cloth_stiffness = true;
-  cfg.has_spring_cloth_drag = true;
-  cfg.has_spring_cloth_gravity = true;
-  cfg.has_spring_cloth_taper = true;
   cfg.anim_seam_blend_time = g_anim_seam_blend_time_default;
   cfg.has_anim_seam_blend_time = true;
   return anim_config_save(app.current_anim_path, &cfg);
@@ -385,6 +405,7 @@ static void respond_walk_state(cJSON *parent) {
   cJSON_AddNumberToObject(motion,"target_x",app.walk_started?app.walk_start_anchor+app.walk.distance:
       app.walk_absolute?app.walk_target_x:app.walk_start_anchor+app.walk_requested);
   cJSON_AddStringToObject(motion,"phase",app.walk_pending?"preparing":walk_motion_phase(&app.walk));
+  cJSON_AddStringToObject(motion,"reason",app.walk.phase==WALK_CANCELLED?app.walk_cancel_reason:"");
   cJSON_AddNumberToObject(motion,"progress",app.walk.progress);
   cJSON_AddNumberToObject(motion,"yaw",app.walk.yaw);
   cJSON_AddNumberToObject(motion,"remaining_seconds",app.walk_pending?app.walk_estimate:app.walk.remaining);
@@ -608,6 +629,7 @@ static void process_blink(Event *e, void *ctx) {
 
 // Start auto-blinking
 static void auto_blink_start(void) {
+  if(app.suspended)return;
   if (app.auto_blink_event_id != 0)
     return; // Already running
 
@@ -663,6 +685,8 @@ static void respond_state(int id) {
   cJSON_AddNumberToObject(state, "chat_request_seq", app.chat_request_seq);
   cJSON_AddNumberToObject(state, "studio_request_seq", app.studio_request_seq);
   cJSON_AddNumberToObject(state, "visibility_request_seq", app.visibility_request_seq);
+  cJSON_AddNumberToObject(state, "user_interaction_seq", app.user_interaction_seq);
+  cJSON_AddStringToObject(state, "user_interaction_reason", app.user_interaction_reason);
   cJSON_AddStringToObject(state, "window_backend", platform_backend_name());
   cJSON_AddNumberToObject(state, "overlay_menu_seq", app.overlay_menu_seq);
   cJSON_AddNumberToObject(state, "menu_action_seq", app.menu_action_seq);
@@ -682,7 +706,10 @@ static void respond_state(int id) {
   cJSON_AddNumberToObject(timing, "window_resizes", (double)app.window_resizes);
   cJSON_AddNumberToObject(timing, "last_load_ms", app.last_load_ms);
   cJSON_AddNumberToObject(timing, "last_bounds_ms", app.last_bounds_ms);
-  cJSON_AddBoolToObject(state, "visible", app.visible);
+  cJSON_AddNumberToObject(timing, "presented_frames", (double)app.presented_frames);
+  cJSON_AddNumberToObject(timing, "simulation_updates", (double)app.simulation_updates);
+  cJSON_AddBoolToObject(state, "suspended", app.suspended);
+  cJSON_AddBoolToObject(state, "visible", app.visible && !app.suspended);
   cJSON_AddBoolToObject(state, "presentation_pending", app.presentation_pending);
   cJSON_AddBoolToObject(state, "always_on_top", app.always_on_top);
   cJSON_AddBoolToObject(state, "auto_resize", app.auto_resize);
@@ -818,7 +845,7 @@ static void on_ipc_command(const char *action, void *params, int id,
         (restore && !valid_number(restore,.1,3))) {
       ipc_respond(&app.ipc,id,false,"Expected motion_id and either signed distance (24–1600) or absolute x (-131072–131072)");return;
     }
-    if(walking() || !app.visible || !app.model_loaded || app.model.humanoid_bone_count<=0 ||
+    if(walking() || app.suspended || !app.visible || !app.model_loaded || app.model.humanoid_bone_count<=0 ||
         app.animator.current_animation<0 || !app.animator.loop_allowed || !app.animator.playing) {
       ipc_respond(&app.ipc,id,false,"Walking requires a visible humanoid and a prepared loopable gait");return;
     }
@@ -837,6 +864,7 @@ static void on_ipc_command(const char *action, void *params, int id,
     app.camera.viewport_height_scale=app.walk_goal_h/(fmaxf(100,550*app.model_scale)*fmaxf(app.fit_zoom,.01f));
     memset(&app.walk,0,sizeof(app.walk));app.walk.base_yaw=app.model_rotation[1];app.walk.yaw=app.walk.base_yaw;
     snprintf(app.walk_id,sizeof(app.walk_id),"%s",token->valuestring);
+    app.walk_cancel_reason[0]='\0';
     int start_x,start_y;platform_get_window_pos(app.window,&start_x,&start_y);
     app.walk_start_anchor=start_x+w*.5;
     app.walk_absolute=target!=NULL;app.walk_target_x=target?target->valuedouble:0;
@@ -871,8 +899,12 @@ static void on_ipc_command(const char *action, void *params, int id,
     foot_lock_reset(&app.animator.foot_lock);
     ipc_respond(&app.ipc, id, true, NULL);
   } else if (strcmp(action, "save_tuning") == 0) {
-    bool saved = save_springs_to_config();
+    bool saved = save_physics() && save_animation_tuning();
     ipc_respond(&app.ipc, id, saved, "No animation loaded or tuning file could not be saved");
+  } else if (strcmp(action, "save_physics") == 0) {
+    ipc_respond(&app.ipc,id,save_physics(),"No model loaded or its physics profile could not be saved");
+  } else if (strcmp(action, "save_animation_tuning") == 0) {
+    ipc_respond(&app.ipc,id,save_animation_tuning(),"No animation loaded or its loop timing could not be saved");
   } else if (strcmp(action, "reload_animation_metadata") == 0) {
     if (!app.has_current_anim) {
       ipc_respond(&app.ipc, id, false, "No animation loaded"); return;
@@ -979,6 +1011,10 @@ static void on_ipc_command(const char *action, void *params, int id,
       app.model_loaded = true;
       app.spring_pose_pending = true;
       snprintf(app.current_model_path, sizeof(app.current_model_path), "%s", path->valuestring);
+      PhysicsConfig physics;
+      if (!physics_config_load(SETTINGS_PATH,app.current_model_path,&physics))
+        fprintf(stderr,"Could not read model physics profile; using app defaults.\n");
+      apply_physics(&physics);
       app.has_current_anim = false;
       app.current_anim_path[0] = '\0';
       gltf_update_transforms(&app.model);
@@ -1010,6 +1046,27 @@ static void on_ipc_command(const char *action, void *params, int id,
       animator_set_model(&app.animator, NULL);
     }
     ipc_respond(&app.ipc, id, true, NULL);
+  } else if (strcmp(action,"set_suspended") == 0) {
+    cJSON *value=cJSON_GetObjectItem(json,"suspended");
+    if(!cJSON_IsBool(value)) {ipc_respond(&app.ipc,id,false,"suspended must be boolean");return;}
+    bool suspended=cJSON_IsTrue(value);
+    if(suspended!=app.suspended) {
+      if(suspended) {
+        if(walking())cancel_walk();
+        auto_blink_stop();
+        platform_hide_window(app.window);
+        hit_capture_reset(&app.hit_capture);
+      }
+      app.suspended=suspended;
+      app.last_time=platform_get_time();
+      frame_clock_reset(&app.frame_clock,app.last_time);app.frame_rate=0;
+      if(!suspended) {
+        app.spring_pose_pending=true;
+        if(app.auto_blink_enabled)auto_blink_start();
+        if(app.visible)platform_show_window(app.window);
+      }
+    }
+    ipc_respond(&app.ipc,id,true,NULL);
   } else if (strcmp(action, "set_visible") == 0) {
     cJSON *vis = cJSON_GetObjectItem(json, "visible");
     if (vis) {
@@ -1021,7 +1078,7 @@ static void on_ipc_command(const char *action, void *params, int id,
       }
       if (app.visible && !was_visible) app.spring_pose_pending = true;
       if (!app.visible) hit_capture_reset(&app.hit_capture);
-      if (app.visible)
+      if (app.visible && !app.suspended)
         platform_show_window(app.window);
       else
         platform_hide_window(app.window);
@@ -1104,33 +1161,9 @@ static void on_ipc_command(const char *action, void *params, int id,
       snprintf(app.current_anim_path, sizeof(app.current_anim_path), "%s",
                path->valuestring);
       app.has_current_anim = true;
-      g_spring_stiffness = 1.0f;
-      g_spring_drag = 1.0f;
-      g_spring_gravity = 1.0f;
-      g_spring_cloth_mode = 0;
-      g_spring_cloth_stiffness = 0.35f;
-      g_spring_cloth_drag = 1.2f;
-      g_spring_cloth_gravity = 1.0f;
-      g_spring_cloth_taper = 0.6f;
       g_anim_seam_blend_time_default = 0.15f;
       AnimConfig cfg = {0};
       if (anim_config_load(app.current_anim_path, &cfg)) {
-        if (cfg.has_spring_stiffness)
-          g_spring_stiffness = cfg.spring_stiffness;
-        if (cfg.has_spring_drag)
-          g_spring_drag = cfg.spring_drag;
-        if (cfg.has_spring_gravity)
-          g_spring_gravity = cfg.spring_gravity;
-        if (cfg.has_spring_cloth_mode)
-          g_spring_cloth_mode = cfg.spring_cloth_mode >= 0.5f ? 1 : 0;
-        if (cfg.has_spring_cloth_stiffness)
-          g_spring_cloth_stiffness = cfg.spring_cloth_stiffness;
-        if (cfg.has_spring_cloth_drag)
-          g_spring_cloth_drag = cfg.spring_cloth_drag;
-        if (cfg.has_spring_cloth_gravity)
-          g_spring_cloth_gravity = cfg.spring_cloth_gravity;
-        if (cfg.has_spring_cloth_taper)
-          g_spring_cloth_taper = cfg.spring_cloth_taper;
         if (cfg.has_anim_seam_blend_time)
           g_anim_seam_blend_time_default = cfg.anim_seam_blend_time;
       }
@@ -1309,6 +1342,16 @@ static void on_ipc_command(const char *action, void *params, int id,
     ipc_respond_data(&app.ipc, id, json_str);
     free(json_str);
     cJSON_Delete(result);
+  } else if (strcmp(action, "reset_physics") == 0) {
+    if (!app.model_loaded || !physics_config_reset(SETTINGS_PATH,app.current_model_path)) {
+      ipc_respond(&app.ipc, id, false, "No model loaded or its physics profile could not be reset; physics was not changed");
+      return;
+    }
+    PhysicsConfig physics;
+    physics_config_defaults(&physics);
+    apply_physics(&physics);
+    if (app.model_loaded) spring_bones_reset(&app.model);
+    ipc_respond(&app.ipc, id, true, NULL);
   } else if (strcmp(action, "reset_spring") == 0) {
     spring_bones_reset(&app.model);
     ipc_respond(&app.ipc, id, true, NULL);
@@ -1582,7 +1625,6 @@ static void on_mouse_move(double x, double y, void *user) {
     platform_move_window(win, window_drag_start_pos[0] + dx,
                          window_drag_start_pos[1] + dy);
   } else if (is_dragging) {
-    if(walking())cancel_walk();
     app.camera.azimuth += (float)(x - drag_start_x) * 0.01f;
     app.camera.polar += (float)(y - drag_start_y) * 0.01f;
     if (app.camera.polar < 0.1f)
@@ -1602,7 +1644,7 @@ static void on_mouse_button(int button, int action, void *user) {
   model_mouse_y = (int)cy;
   if (button == PLATFORM_MOUSE_LEFT) {
     if (action && model_hit_test(model_mouse_x, model_mouse_y)) {
-      if(walking())cancel_walk();
+      user_interrupt("user_drag");
       int wx = 0, wy = 0;
       platform_get_window_pos(win, &wx, &wy);
       window_drag_start_x = wx + model_mouse_x;
@@ -1616,6 +1658,7 @@ static void on_mouse_button(int button, int action, void *user) {
     }
   } else if (button == PLATFORM_MOUSE_MIDDLE) {
     is_dragging = action && model_hit_test(model_mouse_x,model_mouse_y);
+    if(is_dragging)user_interrupt("user_orbit");
     if (action) {
       drag_start_x = model_mouse_x;
       drag_start_y = model_mouse_y;
@@ -1649,7 +1692,7 @@ static void on_scroll(double dx, double dy, void *user) {
   (void)user;
   (void)dx;
   if(!isfinite(dy) || dy==0)return;
-  if(walking())cancel_walk();
+  user_interrupt("user_zoom");
   app.pending_scroll=fmax(-100,fmin(100,app.pending_scroll+dy));
   app.last_scroll_time=platform_get_time();
 }
@@ -1735,7 +1778,7 @@ static void build_view_with_model_transform(float out_view[16]) {
 
 static bool model_hit_test(int x, int y) {
   return app.model_loaded && !app.presentation_pending && app.visible &&
-         input_mask_contains(&app.hit_capture.mask,x,y);
+         !app.suspended && input_mask_contains(&app.hit_capture.mask,x,y);
 }
 
 int main(int argc, char *argv[]) {
@@ -1916,7 +1959,7 @@ int main(int argc, char *argv[]) {
   while (app.running && !platform_should_close(app.window)) {
     double frame_started = platform_get_time();
     platform_make_context_current(app.window);
-    hit_capture_poll(&app.hit_capture);
+    if(!app.suspended)hit_capture_poll(&app.hit_capture);
     platform_poll_events();
     ipc_poll(&app.ipc);
     if(walking() && app.ipc.client_fd<0)cancel_walk();
@@ -1924,6 +1967,12 @@ int main(int argc, char *argv[]) {
       /* Detaching Studio must not leave a callback-only menu without its owner. */
       gem_menu_default(&app.menu);
       platform_configure_menu(app.window,&app.menu);
+    }
+    if(app.suspended) {
+      app.last_time=platform_get_time();
+      struct timespec suspended_wait={0,50000000};
+      nanosleep(&suspended_wait,NULL);
+      continue; /* Keep events/IPC alive without pose, physics, capture or drawing. */
     }
     apply_scroll_zoom();
     double ipc_finished = platform_get_time();
@@ -1961,11 +2010,12 @@ int main(int argc, char *argv[]) {
       renderer_set_model_transform(&app.renderer,app.model_position,app.model_rotation,app.model_scale);
       int x,y;platform_get_window_pos(app.window,&x,&y);
       int next=(int)lround(app.walk.position);
-      if(x!=next)platform_move_window(app.window,next,y);
+      if(x!=next)platform_move_window_unconstrained(app.window,next,y);
       if(walk_motion_active(&app.walk))app.animator.speed=dt>0?(float)(fabs(app.walk.position-previous)/(app.walk_nominal_speed*dt)):0;
       else {animator_pause(&app.animator);app.animator.speed=app.walk_saved_speed;}
     }
 
+    app.simulation_updates++;
     animator_update(&app.animator, dt);
     if (app.model_loaded) {
       gltf_update_transforms(&app.model);
@@ -2044,6 +2094,7 @@ int main(int argc, char *argv[]) {
 
     double render_finished = platform_get_time();
     platform_swap_buffers(app.window);
+    app.presented_frames++;
     double frame_finished = platform_get_time();
     app.frame_rate = frame_clock_present(&app.frame_clock, frame_finished);
     app.frame_ms = (frame_finished-frame_started)*1000;

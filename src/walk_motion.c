@@ -20,7 +20,7 @@ double walk_motion_target(double x, double width, double work_x,
                           double work_width, double value, bool absolute) {
   double right = fmax(work_x, work_x + work_width - width);
   if (absolute)
-    return fmax(work_x, fmin(right, value - width * .5));
+    return value - width * .5;
   return value < 0 ? fmin(x, fmax(work_x, x + value))
                    : fmax(x, fmin(right, x + value));
 }

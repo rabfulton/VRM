@@ -7,6 +7,16 @@
 
 #include "gltf_loader.h"
 
+#define SPRING_DEFAULT_STIFFNESS 1.0f
+#define SPRING_DEFAULT_DRAG 1.0f
+#define SPRING_DEFAULT_GRAVITY 1.0f
+#define SPRING_DEFAULT_CLOTH_MODE 0
+#define SPRING_DEFAULT_CLOTH_STIFFNESS 0.35f
+#define SPRING_DEFAULT_CLOTH_DRAG 1.2f
+#define SPRING_DEFAULT_CLOTH_GRAVITY 1.0f
+#define SPRING_DEFAULT_CLOTH_TAPER 0.6f
+#define SPRING_DEFAULT_GARMENT_COLLISIONS 1
+
 extern float g_spring_stiffness, g_spring_drag, g_spring_gravity;
 extern int g_spring_cloth_mode;
 extern float g_spring_cloth_stiffness;
@@ -23,6 +33,7 @@ typedef struct {
     double dropped_time;
 } SpringStats;
 SpringStats spring_bones_stats(const GltfModel *model);
+
 
 /* Initialize spring bone runtime state (call after model load) */
 void spring_bones_init(GltfModel *model);

@@ -48,7 +48,8 @@ The [CC0 starter pack](assets/starter/README.md) includes an anime avatar, a fox
 14 humanoid motions and seven fox animations. Open **Choose / import avatar…**
 in Studio for a thumbnail gallery, the included anime avatar and creator download
 pages. Import a downloaded VRM, GLB, glTF or ZIP; **My avatars** keeps local copies
-between sessions. See [avatar imports](docs/avatars.md). A fresh clone can run with
+between sessions and offers **Remove avatar…** for unwanted imports. Original
+downloads are preserved. See [avatar imports](docs/avatars.md). A fresh clone can run with
 `./domovushka --studio`; existing saved/local avatars are preserved.
 Additional user avatars, animations, speech downloads and local settings stay
 ignored by Git. See [asset setup](animation/README.md).
@@ -126,7 +127,8 @@ connecting another client. Use a separate socket for each independent instance.
 
 - Transparent avatar window, camera controls and toon/anime/PBR rendering.
 - Animation library, playback/seek/loop controls and velocity-preserving ozz transitions.
-- Fixed-step spring simulation with garment/arm collision proxies and diagnostics.
+- Fixed-step spring simulation with garment/arm collision proxies, diagnostics and
+  [per-avatar physics profiles with app-default reset](docs/physics.md).
 - Flat-floor foot planting with leg IK and smooth contact release.
 - VRM expressions, automatic blinking and lip sync enabled by default.
 - API chat with streamed replies, system-keyring credentials, sentence speech,
@@ -156,9 +158,17 @@ avatar presents its responses. Select **Speech → Conversation → External age
 Studio, or launch with `domovushka --external-agent --studio`. Install the optional
 `python-mcp` package on Arch (or `requirements-mcp.txt` in a checkout environment),
 then configure your agent to run `domovushka-mcp` as a stdio server. The built-in
-chat remains the basic standalone option. See [MCP setup and tools](docs/mcp.md).
+chat remains the basic standalone option. `avatar_say` speaks with one call and
+waits for playback; nine everyday tools cover speech, walking, visibility, power,
+readiness, actions, the configured personality/system prompt, stopping and waiting.
+Add `--advanced-tools` to advertise the compatible queued/status tools. See
+[MCP setup and tools](docs/mcp.md) for examples and subscribed state resources.
 `avatar_walk` accepts relative direction/distance or an absolute X destination;
-both provide motion IDs, duration estimates and completion tracking.
+both provide motion IDs, duration estimates and completion tracking. Absolute walks
+can leave the screen; relative walks keep screen-edge bounds. Walking waits for
+arrival by default; `wait:false` allows speech during travel. `avatar_set_runtime`
+stops/re-enables rendering and simulation while IPC remains available.
+See [runtime suspension](docs/runtime-power.md) for status and local recovery.
 
 Hide/summon is available through a global shortcut, command line and MCP; the
 avatar's right-click **Move** menu also offers Hide. Set a shortcut in Studio's header

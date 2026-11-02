@@ -27,9 +27,10 @@ one pass, including unchecked and loopable clips. Previous/Next also preview eve
 entry. Previewing changes neither checkbox nor LLM access, and holds the final
 pose until another manual action or **Resume idle**. Pause, seek and playback
 controls remain available for that preview.
-Saving preserves spring tuning, seam/bounds cache entries,
+Saving preserves legacy spring tuning, seam/bounds cache entries,
 comments and unrelated settings; writes replace the file atomically. Native
-**Save for this animation** preserves the behaviour flags. Legacy bounds-cache
+**Save loop timing for this animation** preserves the behaviour flags. Physics
+now uses [per-model profiles](physics.md); old spring entries are retained but ignored. Legacy bounds-cache
 entries are retained but no longer used for [window fitting](window-fitting.md).
 Flags use exactly `0` or `1`; invalid values are disabled and reported by Studio.
 

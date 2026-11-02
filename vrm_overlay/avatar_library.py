@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import stat
 import struct
@@ -143,6 +144,20 @@ class AvatarStore:
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return sorted(rows, key=lambda e: e["name"].casefold())
+
+    def remove(self, identity):
+        """Delete one owned import, never a caller-supplied path or linked folder."""
+        if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{64}', identity):
+            raise ValueError('Choose an imported avatar to remove.')
+        folder = self.root / identity
+        if folder.is_symlink() or folder.resolve().parent != self.root:
+            raise ValueError('Refusing to remove a linked or external avatar folder.')
+        entry = next((e for e in self.entries() if e['id'] == identity), None)
+        if (entry is None or (folder / 'avatar.json').is_symlink() or
+                not Path(entry['path']).is_relative_to(folder)):
+            raise ValueError('This imported avatar no longer exists or has invalid metadata.')
+        shutil.rmtree(folder)
+        return dict(removed=identity, path=entry['path'])
 
     @staticmethod
     def archive_models(path):

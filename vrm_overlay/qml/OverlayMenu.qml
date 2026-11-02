@@ -32,7 +32,11 @@ Window {
     Shortcut { sequence: "Right"; enabled: menu.visible && siblingIndex + 1 < siblings.length; onActivated: design.setPage(siblings[siblingIndex + 1].index) }
     Connections {
         target: menu.controller
+        function onChanged() {
+            if (menu.visible && menu.controller.runtimeEnabled === false) menu.hide()
+        }
         function onOverlayMenuRequested(position) {
+            if (menu.controller.runtimeEnabled === false) return
             if (menu.visible) { menu.hide(); return }
             design.navigate("main")
             menu.openedContext = design.spec.context

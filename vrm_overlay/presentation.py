@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import time
@@ -9,7 +11,8 @@ import uuid
 
 from PySide6.QtCore import QObject, QTimer
 
-from .chat import capabilities
+from .chat import DEFAULT_CHARACTER, capabilities, sound_tags, system_prompt
+from .companion import AvatarError
 from .tts_install import find_crispasr, model_directory
 from .tts_models import MODEL_FILES
 
@@ -58,37 +61,96 @@ class PresentationQueue(QObject):
         available = self.catalogue()
         gestures = [dict(id=c.name, description=c.description) for c in available.values() if c.kind == 'animation']
         return dict(external_agent=self.runtime.externalAgent, connected=self.runtime.connected,
+                    runtime=self.runtime.power.status() if hasattr(self.runtime,'power') else dict(enabled=True),
                     visibility=self.runtime.visibility.status() if hasattr(self.runtime, 'visibility') else dict(visible=True),
                     model_loaded=self.runtime.state['model_loaded'], speech_ready=bool(speech_configuration(self.runtime.speech.config)),
                     walking=dict(available=self.runtime.walking.available, busy=self.runtime.walking.busy,
                                  directions=['left', 'right'], modes=['relative','absolute'],
                                  distance_units='screen', min_distance=24, max_distance=1600,
                                  absolute_x_min=-131072, absolute_x_max=131072, anchor='viewport_center',
+                                 relative_clamped_to_workarea=True, absolute_offscreen=True,
                                  x=(self.runtime.state['window']['x']+self.runtime.state['window']['width']/2) if self.runtime.state.get('window') else None,
                                  workarea=self.runtime.state.get('workarea')) if hasattr(self.runtime, 'walking') else dict(available=False),
                     gestures=gestures[:256], gestures_truncated=len(gestures) > 256,
                     expressions=[c.name for c in available.values() if c.kind == 'expression'],
                     max_text_characters=4096, queue_limit=16)
 
+    def actions(self):
+        available = self.catalogue()
+        data = dict(gestures=[dict(id=c.name, description=c.description) for c in available.values() if c.kind == 'animation'][:256],
+                    expressions=[dict(id=c.name, description=c.description) for c in available.values() if c.kind == 'expression'])
+        data['gestures_truncated'] = sum(c.kind == 'animation' for c in available.values()) > 256
+        data['revision'] = hashlib.sha256(json.dumps([self.runtime.state.get('model_path'), data], sort_keys=True).encode()).hexdigest()[:16]
+        return data
+
+    def prompt(self, format='external'):
+        character = getattr(self.runtime.chat, 'config', {}).get('character', DEFAULT_CHARACTER)
+        if format == 'builtin':
+            prompt = getattr(self.runtime.chat, 'prompt', None)
+            if prompt is None:
+                prompt = system_prompt(character, self.catalogue(), sound_tags(self.runtime.speech.config))
+        else:
+            prompt = character.strip() + (
+                '\n\nAVATAR OUTPUT CONTRACT (external agent):\n'
+                'Use avatar_say with plain spoken text for selected replies. Do not put inline animation cues or Markdown in speech. '
+                'Call avatar_actions for permitted expression and gesture IDs. Use avatar_walk for horizontal movement. '
+                'Speech and expressions can overlap walking; body gestures cannot. '
+                'Respect user interruptions: cancelled work must not be automatically resubmitted. '
+                'The avatar provides presentation only. Use your own tools for desktop state and other tasks; '
+                'never claim perception or abilities that your agent does not have.')
+        data = dict(format=format, character_prompt=character, system_prompt=prompt,
+                    usage='User-configured avatar persona; apply subject to your host instructions. Refresh when revision changes.')
+        data['revision'] = hashlib.sha256(prompt.encode()).hexdigest()[:16]
+        return data
+
+    def ready(self):
+        r = self.runtime
+        power = r.power.status() if hasattr(r, 'power') else dict(enabled=True, phase='running')
+        visibility = r.visibility.status() if hasattr(r, 'visibility') else dict(visible=True, requested_visible=True, phase='visible')
+        speech_ready = bool(speech_configuration(r.speech.config))
+        blockers = []
+        if not r.externalAgent:
+            blockers.append(dict(code='external_agent_disabled', message='In Studio select Speech → Conversation → External agent (MCP).'))
+        if not r.connected or not r.state.get('model_loaded'):
+            blockers.append(dict(code='avatar_unavailable', message='Connect and load an avatar in Studio.'))
+        if not power['enabled'] or power['phase'] != 'running':
+            blockers.append(dict(code='suspended', message='Wake the avatar.', next_action=dict(tool='avatar_set_runtime', arguments=dict(enabled=True))))
+        if not visibility['requested_visible'] or not visibility['visible'] or visibility['phase'] != 'visible':
+            blockers.append(dict(code='hidden', message='Show the avatar.', next_action=dict(tool='avatar_set_visibility', arguments=dict(visible=True))))
+        window = r.state.get('window', {})
+        walking = getattr(r, 'walking', None)
+        walking_ready = walking.readiness() if walking else dict(ready=False)
+        return dict(ready=not blockers and speech_ready, can_say=not blockers and speech_ready,
+                    can_walk=not blockers and walking_ready['ready'], walking=walking_ready,
+                    external_agent=r.externalAgent, connected=r.connected, model_loaded=r.state.get('model_loaded', False),
+                    speech_ready=speech_ready, runtime=power, visibility=visibility,
+                    position=dict(x=window['x']+window['width']/2, units='output_logical' if r.state.get('window_backend')=='wayland' else 'desktop_pixels') if window else None,
+                    workarea=r.state.get('workarea'), walking_busy=bool(walking and walking.busy),
+                    blockers=blockers + ([] if speech_ready else [dict(code='voice_unavailable', message='Prepare the selected voice in Studio → Speech.')]),
+                    actions_revision=self.actions()['revision'], prompt_revision=self.prompt()['revision'])
+
     @staticmethod
     def public(job):
-        return {key: job[key] for key in ('id', 'state', 'error', 'created_at')}
+        return dict({key: job[key] for key in ('id', 'state', 'error', 'created_at', 'reason', 'text', 'spoken_text')},
+                    kind='presentation', done=job['state'] in TERMINAL)
 
     def status(self, owner, identifier):
         job = self.jobs.get(identifier)
         if job is None or job['owner'] != owner:
-            raise ValueError('Presentation not found in this agent session.')
+            raise AvatarError('job_not_found', 'Presentation not found in this agent session. Do not reuse IDs after reconnecting.')
         return self.public(job)
 
     def submit(self, owner, text='', gesture='', expression=''):
-        if hasattr(self.runtime, 'walking') and self.runtime.walking.busy:
-            raise ValueError('Wait for walking to finish or cancel the motion before presenting.')
+        if hasattr(self.runtime,'power') and self.runtime.power.blocked:
+            raise AvatarError('suspended', 'Wake the avatar before speaking.', dict(tool='avatar_set_runtime', arguments=dict(enabled=True)))
+        if gesture and hasattr(self.runtime, 'walking') and self.runtime.walking.busy:
+            raise AvatarError('body_busy', 'Walking owns the body; use speech or an expression, or wait until the walk finishes.')
         if hasattr(self.runtime, 'visibility') and not self.runtime.visibility.wanted:
-            raise ValueError('Summon the avatar before requesting a presentation.')
+            raise AvatarError('hidden', 'Show the avatar before speaking.', dict(tool='avatar_set_visibility', arguments=dict(visible=True)))
         if not self.runtime.externalAgent:
-            raise ValueError('Select External agent as the conversation source in Studio.')
+            raise AvatarError('external_agent_disabled', 'In Studio select Speech → Conversation → External agent (MCP).')
         if not self.runtime.connected or not self.runtime.state['model_loaded']:
-            raise ValueError('Connect and load an avatar in Studio first.')
+            raise AvatarError('avatar_unavailable', 'Connect and load an avatar in Studio first.')
         if not all(isinstance(value, str) for value in (text, gesture, expression)) or len(text) > 4096 or '\0' in text:
             raise ValueError('Use plain text of at most 4096 characters and catalogue action IDs.')
         text = text.strip()
@@ -97,9 +159,9 @@ class PresentationQueue(QObject):
         available = self.catalogue()
         for kind, name in [('animation', gesture), ('expression', expression)]:
             if name and (kind, name) not in available:
-                raise ValueError(f'Unavailable {kind}; query avatar_capabilities for permitted IDs.')
+                raise AvatarError('action_unavailable', f'Unavailable {kind}; use an ID from avatar_actions.', dict(tool='avatar_actions', arguments={}))
         if text and not speech_configuration(self.runtime.speech.config):
-            raise ValueError('Prepare the selected voice in Studio before requesting speech.')
+            raise AvatarError('voice_unavailable', 'Prepare the selected voice in Studio → Speech before requesting speech.')
         if len(self.pending) + bool(self.active) >= 16:
             raise ValueError('Presentation queue is full; wait or cancel your pending work.')
         while len(self.jobs) >= 128:
@@ -109,7 +171,7 @@ class PresentationQueue(QObject):
             del self.jobs[old]
         identifier = uuid.uuid4().hex
         job = dict(id=identifier, owner=owner, text=text, gesture=gesture, expression=expression,
-                   state='queued', error='', created_at=time.time(), context=self.context(),
+                   state='queued', error='', reason='', spoken_text='', created_at=time.time(), context=self.context(),
                    profile=self.runtime.speech.config.copy(), actions=None, speech_generation=None,
                    expression_name=None, gesture_path=None, gesture_revision=None, motion_generation=None,
                    deadline=time.monotonic() + 1200, expression_until=0)
@@ -132,23 +194,29 @@ class PresentationQueue(QObject):
         self.status(owner, identifier)
         job = self.jobs[identifier]
         if job['state'] not in TERMINAL:
-            self.finish(job, 'cancelled')
+            self.finish(job, 'cancelled', reason='agent_cancel')
         return self.public(job)
 
-    def cancel_owner(self, owner):
+    def cancel_owner(self, owner, reason='owner_disconnected'):
         for job in list(self.jobs.values()):
             if job['owner'] == owner and job['state'] not in TERMINAL:
-                self.finish(job, 'cancelled')
+                self.finish(job, 'cancelled', reason=reason)
 
-    def cancel_all(self):
+    def cancel_all(self, reason='local_control'):
         for job in list(self.jobs.values()):
             if job['state'] not in TERMINAL:
-                self.finish(job, 'cancelled')
+                self.finish(job, 'cancelled', reason=reason)
 
-    def finish(self, job, state, error=''):
+    def cancel_gestures(self):
+        for job in list(self.jobs.values()):
+            if job['state'] not in TERMINAL and job['gesture']:
+                self.finish(job, 'cancelled', reason='body_taken_by_walk')
+
+    def finish(self, job, state, error='', *, reason=''):
         if job['state'] in TERMINAL:
             return
         job['state'], job['error'] = state, error[:512]
+        job['reason'] = reason
         try:
             self.pending.remove(job['id'])
         except ValueError:
@@ -161,7 +229,9 @@ class PresentationQueue(QObject):
                 name = job['expression_name']
                 self.runtime._queue([dict(action='set_expression', name=name, weight=0)], 'Release external expression',
                                     guard=lambda: self.runtime.connected and self.context() == job['context'])
-            if state != 'completed' and job['motion_generation'] == self.runtime._motion_generation and not self.runtime._closing:
+            if (state != 'completed' and job['motion_generation'] == self.runtime._motion_generation
+                    and not self.runtime._closing
+                    and not (hasattr(self.runtime, 'walking') and self.runtime.walking.busy)):
                 self.runtime._invalidate_motion()
                 if self.runtime.connected:
                     self.runtime.resumeIdle()
@@ -174,7 +244,7 @@ class PresentationQueue(QObject):
                 if time.monotonic() > job['deadline']:
                     self.finish(job, 'failed', 'Presentation exceeded its execution limit.')
                 elif not self.valid(job, available):
-                    self.finish(job, 'cancelled', 'Avatar, voice, permissions or conversation source changed.')
+                    self.finish(job, 'cancelled', 'Avatar, voice, permissions or conversation source changed.', reason='configuration_changed')
         if self.active is None:
             # Studio's own preview and built-in chat always retain their ownership.
             if self.runtime.speech.busy or self.runtime.chat.busy or self.runtime.busy:
@@ -182,6 +252,9 @@ class PresentationQueue(QObject):
             while self.pending:
                 job = self.jobs.get(self.pending.popleft())
                 if job is not None and job['state'] == 'queued':
+                    if job['gesture'] and hasattr(self.runtime, 'walking') and self.runtime.walking.busy:
+                        self.finish(job, 'cancelled', 'Walking owns the body.')
+                        continue
                     self.active = job['id']
                     job['state'] = 'running'
                     available = self.catalogue()
@@ -205,7 +278,7 @@ class PresentationQueue(QObject):
         speech = self.runtime.speech
         if job['speech_generation'] is not None:
             if speech.generation != job['speech_generation']:
-                self.finish(job, 'failed' if speech.error else 'cancelled', speech.error or 'Speech was superseded by a local control.')
+                self.finish(job, 'failed' if speech.error else 'cancelled', speech.error or 'Speech was superseded by a local control.', reason='speech_failed' if speech.error else 'voice_preview')
                 return
             if speech.busy:
                 return
@@ -259,6 +332,7 @@ class PresentationQueue(QObject):
             if config is None:
                 self.finish(job, 'failed', 'The prepared voice is no longer available.')
                 return
+            job['spoken_text'] = job['text']
             self.runtime.speech.speak(job['text'], config=config)
             job['speech_generation'] = self.runtime.speech.generation
             if self.runtime.speech.error:

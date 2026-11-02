@@ -30,8 +30,9 @@ void platform_present(PlatformWindow *win, unsigned int source, int width, int h
 bool platform_open_menu(PlatformWindow *win);
 void platform_configure_menu(PlatformWindow *win, const GemMenu *menu);
 
-/* Geometry describes the bounded avatar viewport. On X11 it is a native
- * window rectangle; on Wayland it is output-local placement within the canvas.
+/* Geometry describes the bounded avatar viewport. On X11 it is desktop-local
+ * placement (presentation/input compensate if the WM limits physical placement);
+ * on Wayland it is output-local placement, which may be outside the canvas.
  * Pointer coordinates are viewport-local logical units on both backends. */
 /* Window management */
 PlatformWindow *platform_create_window(int width, int height, const char *title, bool transparent, bool decorated);
@@ -52,6 +53,9 @@ void platform_set_callbacks(PlatformWindow *win, PlatformCallbacks *cb);
 /* Window properties */
 void platform_set_always_on_top(PlatformWindow *win, bool on_top);
 void platform_move_window(PlatformWindow *win, int x, int y);
+/* Scripted horizontal travel: planner owns X bounds; preserve offscreen X
+ * through later viewport refits. Ordinary pointer/window moves stay reachable. */
+void platform_move_window_unconstrained(PlatformWindow *win, int x, int y);
 void platform_resize_window(PlatformWindow *win, int w, int h);
 void platform_set_window_rect(PlatformWindow *win, int x, int y, int w, int h);
 void platform_show_window(PlatformWindow *win);

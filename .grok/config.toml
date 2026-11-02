@@ -1,0 +1,6 @@
+[mcp_servers.domovushka]
+command = "/home/rab/code/vrm/build/mcp-env/bin/python"
+args = ["-m", "vrm_overlay.mcp_server"]
+
+  [mcp_servers.domovushka.env]
+  PYTHONPATH = "/home/rab/code/vrm"

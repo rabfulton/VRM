@@ -10,7 +10,7 @@ import uuid
 from PySide6.QtCore import QObject, QLockFile
 from PySide6.QtNetwork import QLocalServer
 
-from .companion import MAX_MESSAGE, MAX_RESPONSE, validate_call
+from .companion import AvatarError, MAX_MESSAGE, MAX_RESPONSE, validate_call
 
 
 class CompanionServer(QObject):
@@ -82,8 +82,41 @@ class CompanionServer(QObject):
                 request_id = request['id']
                 name, arguments = request.get('tool'), request.get('arguments')
                 validate_call(name, arguments)
+                # Waiting is performed asynchronously by the stdio adapter, never
+                # by the GUI's single socket/event-loop owner.
+                arguments = {k:v for k,v in arguments.items() if k not in ('wait','timeout_seconds')}
                 manager = self.runtime.presentations
-                if name == 'avatar_visibility':
+                if name == 'avatar_ready':
+                    result = manager.ready()
+                elif name == 'avatar_actions':
+                    result = manager.actions()
+                elif name == 'avatar_prompt':
+                    result = manager.prompt(**arguments)
+                elif name == '_avatar_session':
+                    result = dict(presentations=[manager.public(j) for j in manager.jobs.values() if j['owner']==state['owner']],
+                                  motions=[self.runtime.walking.public(j) for j in self.runtime.walking.jobs.values() if j['owner']==state['owner']] if hasattr(self.runtime,'walking') else [])
+                elif name == 'avatar_stop':
+                    manager.cancel_owner(state['owner'], reason='agent_cancel')
+                    if hasattr(self.runtime,'walking'):
+                        self.runtime.walking.cancel_owner(state['owner'], reason='agent_cancel')
+                    result = dict(state='cancel_requested', message='Cancellation requested for your session’s speech and walking. Walking may still be settling into idle.')
+                elif name == 'avatar_wait':
+                    identifier = arguments['id']
+                    if identifier in manager.jobs:
+                        result = manager.status(state['owner'], identifier)
+                    elif hasattr(self.runtime,'walking'):
+                        result = self.runtime.walking.status(state['owner'], identifier)
+                    else:
+                        raise AvatarError('job_not_found', 'Job not found in this agent session. Do not reuse IDs after reconnecting.')
+                elif name == 'avatar_set_runtime':
+                    result = self.runtime.power.change(arguments['enabled'])
+                elif name == 'avatar_set_visibility':
+                    result = self.runtime.visibility.change(arguments['visible'])
+                elif name == 'avatar_runtime_status':
+                    result = self.runtime.power.status()
+                elif name in ('avatar_suspend','avatar_resume'):
+                    result = self.runtime.power.change(name=='avatar_resume')
+                elif name == 'avatar_visibility':
                     result = self.runtime.visibility.status()
                 elif name in ('avatar_hide', 'avatar_summon', 'avatar_toggle'):
                     visible = not self.runtime.visibility.wanted if name == 'avatar_toggle' else name == 'avatar_summon'
@@ -105,6 +138,8 @@ class CompanionServer(QObject):
                 response = dict(id=request_id, result=result)
             except (ValueError, TypeError, KeyError, RecursionError) as error:
                 response = dict(id=request_id, error=str(error)[:512])
+                if isinstance(error, AvatarError):
+                    response.update(error_code=error.code, next_action=error.next_action)
             payload = json.dumps(response, allow_nan=False).encode() + b'\n'
             if len(payload) > MAX_RESPONSE or peer.bytesToWrite() + len(payload) > MAX_RESPONSE:
                 peer.abort()

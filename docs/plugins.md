@@ -34,8 +34,9 @@ companion accepts multiple adapter sessions and serializes presentations. Studio
 controller remains the single renderer IPC owner. No adapter opens the renderer
 socket directly.
 
-The Python MCP SDK supplies protocol negotiation, stdio framing, discovery and
-schema validation. It is optional and is not imported by the normal launcher or
+The Python MCP SDK supplies protocol negotiation, stdio framing, discovery,
+prompts, resources and notifications. Shared tool definitions validate inputs in
+the adapter and companion. The SDK is optional and is not imported by the normal launcher or
 renderer. The private companion API validates requests again and assigns session
 identity from each connection. Callers cannot supply another session’s identity.
 
@@ -67,8 +68,9 @@ Queue size, retained status entries, input sizes and execution time are bounded.
 
 Horizontal humanoid walking uses separate session-owned motion jobs with estimates,
 progress and explicit completion after arrival and idle settling. One walk owns the
-body; presentations wait until it finishes (new presentation calls are rejected
-while walking). Native travel stays independent of the MCP transport. See
+body. Speech and expressions may overlap walking, and
+starting a walk cancels an in-flight gesture. New gesture requests during walking
+are rejected. Native travel stays independent of the MCP transport. See
 [locomotion](locomotion.md) for the current API and limits.
 
 Visibility is a companion-wide control shared by Studio, the right-click menu,
@@ -96,8 +98,19 @@ agent connection. Nor does exposing MCP automatically wake an interactive host
 when mail arrives: scheduling and unsolicited event delivery depend on the chosen
 host/integration. Optional MCP sampling is not assumed by this implementation.
 
-Future work can include richer progress, lower-latency streaming presentation,
+The adapter advertises nine everyday tools by default. `avatar_say` and walking
+wait for actual completion unless asked to return immediately; waits release the
+socket lock between short status reads and leave Qt responsive. Accepted jobs
+retain their controller-owned timing and session identity. `--advanced-tools`
+adds the compatible queued/status primitives to discovery. `avatar_prompt`, an
+MCP prompt template and a resource expose the configured character prompt without
+provider settings or stored credentials. Readiness and action catalogues are
+separate; revision hints support caching. Subscribed resource snapshots surface
+visibility/power changes and the owning session's job statuses, with bounded
+adapter-side checks rather than an additional renderer connection.
+
+Future work can include lower-latency streaming presentation,
 additional transports with authentication, and agent-specific input adapters.
-The initial implementation supports local stdio tools only, through a private
+The implementation supports local stdio tools/prompts/resources through a private
 same-user companion socket. It exposes no HTTP listener, sampling, task protocol,
 mail watcher, cron installer, filesystem tool or executable user-plugin runtime.

@@ -195,6 +195,12 @@ Window { id: target; width: 100; height: 100; flags: Qt.FramelessWindowHint
                     clicks.append(underlay.property('clicks'))
                 assert underlay.property('clicks')==before+2,('Click-through failed',before,clicks,gap,geometry,underlay.geometry())
                 x,y,rw,rh=max(shape_rectangles(wid),key=lambda r:r[2]*r[3])
+                for button,reason in (('1','user_drag'),('2','user_orbit')):
+                    sequence=bridge.state['user_interaction_seq']
+                    subprocess.run(['xdotool','mousemove','--sync','--window',wid,str(x+rw//2),str(y+rh//2),'click',button],check=True)
+                    wait(lambda:bridge.state['user_interaction_seq']!=sequence)
+                    assert bridge.state['user_interaction_reason']==reason,bridge.state['user_interaction_reason']
+                print('Interruption check: native drag/orbit report distinct sequence/reason snapshots.',flush=True)
                 subprocess.run(['xdotool','mousemove','--sync','--window',wid,str(x+rw//2),str(y+rh//2),'click','3'],check=True)
                 try: wait(lambda:menu.isVisible(),timeout=5)
                 except AssertionError:

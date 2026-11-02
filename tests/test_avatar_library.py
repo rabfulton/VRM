@@ -31,6 +31,41 @@ def model_bytes(name='Companion', *, vrm1=False, mesh=True, thumbnail=True):
 
 
 class AvatarLibraryTests(unittest.TestCase):
+    def test_remove_import_keeps_original_and_allows_reimport(self):
+        entry=self.store.install(self.model)
+        result=self.store.remove(entry['id'])
+        self.assertEqual(result['path'],entry['path'])
+        self.assertFalse(Path(entry['path']).parent.exists())
+        self.assertTrue(self.model.is_file())
+        self.assertEqual(self.store.entries(),[])
+        self.assertEqual(self.store.install(self.model)['id'],entry['id'])
+
+    def test_remove_rejects_paths_unknown_ids_and_symlinked_install(self):
+        for identity in ('','../original.vrm',str(self.model),'generic-animations','a'*64):
+            with self.subTest(identity=identity),self.assertRaises(ValueError):
+                self.store.remove(identity)
+        self.store.root.mkdir(exist_ok=True)
+        external=self.root/'external';external.mkdir()
+        (external/'model.vrm').write_bytes(model_bytes())
+        (external/'avatar.json').write_text(json.dumps(dict(file='model.vrm')))
+        (self.store.root/('b'*64)).symlink_to(external,target_is_directory=True)
+        with self.assertRaises(ValueError):self.store.remove('b'*64)
+        self.assertTrue((external/'model.vrm').is_file())
+        self.assertTrue(self.model.is_file())
+
+    def test_remove_cleans_imported_resources_without_following_nested_links(self):
+        source=self.root/'source';source.mkdir()
+        (source/'mesh.bin').write_bytes(b'geometry')
+        model=source/'model.gltf'
+        model.write_text(json.dumps(dict(asset=dict(version='2.0'),meshes=[{}],buffers=[dict(uri='mesh.bin')])))
+        entry=self.store.install(model)
+        folder=Path(entry['path']).parent
+        (folder/'source-link').symlink_to(source,target_is_directory=True)
+        self.store.remove(entry['id'])
+        self.assertFalse(folder.exists())
+        self.assertEqual((source/'mesh.bin').read_bytes(),b'geometry')
+        self.assertTrue(model.is_file())
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

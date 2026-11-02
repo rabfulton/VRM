@@ -1,6 +1,6 @@
 # Path to a useful desktop companion
 
-Priorities reviewed on 2026-10-29. This document records planned work; current
+Priorities reviewed on 2026-11-01. This document records planned work; current
 behaviour belongs in the feature guides linked below.
 
 ## Working foundation
@@ -8,6 +8,9 @@ behaviour belongs in the feature guides linked below.
 Studio controls the standalone renderer through asynchronous IPC. Animation
 playback, inertial ozz transitions, automatic blinking/lip sync, flat-floor leg
 IK, fixed-step springs and garment/arm proxy collisions have regression coverage.
+Spring/clothing/collision tuning now uses per-avatar profiles that survive
+animation changes, with a persisted app-default reset. Clip floor-contact and
+loop timing remain animation-specific. See [physics profiles](physics.md).
 Local speech defaults to Nano/CrispASR on Vulkan, with saved alternative profiles,
 verified downloads, preview and cancellation. QML chat now streams API replies,
 stores endpoint-scoped keys in the OS keyring, speaks sentences as they arrive,
@@ -69,15 +72,31 @@ presentations, per-session status, cancellation and hide/summon through the cont
 renderer connection. Test agent-specific integration and the experience of using
 existing filesystem, music, mail and scheduling tools to drive the avatar.
 
+Hands-on feedback has led to nine everyday MCP tools: blocking `avatar_say` and
+walks, explicit show/hide and sleep/wake, readiness, persona/system-prompt export,
+action discovery, session Stop and waiting by ID. Advanced queued/status names
+remain compatible through optional expanded discovery. Progress and subscribed
+resources reduce agent polling; status includes submitted speech and cancellation
+reasons. Attachment retries never replay commands after uncertain delivery.
+See the [MCP improvement plan](mcp-improvements.md) for remaining work: broader
+host testing, a possible combined walk-and-speak helper, finer event history,
+pointing/look-at and optional on-screen captions. Keep preparation phases accurate.
+
 Horizontal humanoid walking now has local **Move** menu controls and MCP jobs with
 duration estimates, status, cancellation and completion after arrival/idle settling.
 MCP accepts relative left/right travel and absolute viewport-centre X destinations,
-with geometry discovery and explicit requested/reachable positions in status.
+with geometry discovery and explicit requested/target/current positions in status.
+Absolute destinations can take the avatar offscreen; relative requests retain
+screen-edge bounds. Offscreen arrival, idle persistence and returning onscreen
+use the same motion lifecycle.
+MCP and Studio also expose runtime suspend/resume: pose/physics updates and frame
+presentation stop while IPC stays live, with local recovery and prior play/pause
+restoration. See [runtime power](runtime-power.md).
 Review gait speed and visual turns on varied humanoids, and exercise the same
 controller on Hyprland. See [locomotion](locomotion.md). Extend this with authored
 stride metadata, other gaits, vertical travel and pointing; target discovery
-remains the external agent's responsibility. Walking and presentations currently
-take turns owning the body.
+remains the external agent's responsibility. Walking owns the body; speech and
+expressions may overlap it, while gesture requests during walking are rejected.
 
 Hide/summon now shares an optional exit/entrance lifecycle between Studio, the
 right-click menu, MCP and an editable global shortcut. Xorg key grabs have a real

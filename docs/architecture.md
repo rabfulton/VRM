@@ -14,6 +14,7 @@ Wayland/EGL/layer-shell. Maintained desktop targets are Xorg and Hyprland; see
 | Desktop backend | `src/platform.c`, `platform_x11.c`, `platform_wayland.c` | Backend selection, window/surface lifecycle, presentation and pointer input |
 | Radial menu | `qt_gem_menu.py`, `menu_design.py`, `qml/Gem*.qml`, `src/gem_menu*.c` | Shared action/page contract and icons, bounded background palette sampling, Qt/Cairo presentation and native popup validation |
 | Visibility | `vrm_overlay/visibility.py`, `qt_shortcut.py`, `visibility_shortcut.py` | Shared interruptible exit/entrance lifecycle and isolated Xorg/Hyprland global shortcut ownership |
+| Runtime power | `vrm_overlay/qt_runtime_power.py`, `src/main.c` | Shared suspend/resume lifecycle, output cancellation and native render/simulation gate while IPC remains available |
 | Files and installation | `src/app_paths.c`, `vrm_overlay/paths.py`, `scripts/install.py` | Matching user config/runtime paths, checkout migration and installed resource discovery |
 | IPC | `src/ipc.c`, `vrm_overlay/client.py` | NDJSON framing, request IDs, queued responses and socket ownership |
 | Models | `src/gltf_loader.c`, `src/gltf_loader_impl.cpp` | VRM/glTF loading, humanoid mapping, morphs and expression metadata |
@@ -106,3 +107,9 @@ preserves the user's global IK preference. `avatar_catalog.py` pairs versioned
 starter models with their own library, preventing humanoid motions being loaded
 onto the generic fox. Source archives and derived hashes are recorded beside the
 assets; build-time conversion uses `asset_build.py` and the starter build script.
+
+`physics_config.c` owns atomically saved, per-model spring/clothing/collision
+profiles in the renderer's user config area. Models select profiles by canonical
+path; loading animations never changes those values. Old `spring.*` animation
+entries are preserved but ignored. Clip seam timing and floor-contact policy
+remain animation-specific. See [physics profiles](physics.md).

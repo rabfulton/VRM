@@ -70,6 +70,7 @@ void platform_get_cursor_pos(PlatformWindow *win, double *x, double *y) { backen
 void platform_set_callbacks(PlatformWindow *win, PlatformCallbacks *cb) { backend->set_callbacks(win,cb); }
 void platform_set_always_on_top(PlatformWindow *win, bool on_top) { backend->set_always_on_top(win,on_top); }
 void platform_move_window(PlatformWindow *win, int x, int y) { backend->move_window(win,x,y); }
+void platform_move_window_unconstrained(PlatformWindow *win, int x, int y) { backend->move_window_unconstrained(win,x,y); }
 void platform_resize_window(PlatformWindow *win, int w, int h) { backend->resize_window(win,w,h); }
 void platform_set_window_rect(PlatformWindow *win, int x, int y, int w, int h) { backend->set_window_rect(win,x,y,w,h); }
 void platform_show_window(PlatformWindow *win) { backend->show_window(win); }

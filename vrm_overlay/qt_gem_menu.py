@@ -62,7 +62,7 @@ class GemMenu(QObject):
         for identity,label,icon in [('auto','Avatar','avatar')]+[(k,v[0].split()[0],'spark') for k,v in PRESETS.items()]:
             self.register(MenuAction('theme:'+identity,label,icon,lambda identity=identity:self.setTheme(identity),
                           checked=lambda identity=identity:self._theme_choice()==identity,close=False,group='themes'))
-        self.register(MenuAction('walk_stop','Stop walking','stop',lambda:r.walking.cancel_current(restore=True),
+        self.register(MenuAction('walk_stop','Stop walking','stop',lambda:r.walking.cancel_current(restore=True, reason='menu_stop'),
                       enabled=lambda:hasattr(r,'walking') and r.walking.busy,group='movement',object_name='overlayWalkStopButton'))
         self.register(MenuAction('walk_right','Walk right','right',lambda:r.walking.local('right'),
                       enabled=lambda:hasattr(r,'walking') and r.walking.available and not r.walking.busy,group='movement',object_name='overlayWalkRightButton'))

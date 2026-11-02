@@ -1,177 +1,240 @@
 # Use domovushka with an external agent
 
-The MCP server lets a local external agent request speech, expressions and
-gestures from the running companion. Use that agent’s chat interface instead of
-the built-in chat window. Studio still configures the avatar, voice and library.
+An external agent can speak through the avatar, walk it horizontally, show/hide
+it and put rendering to sleep. The agent keeps its own interface and tools;
+Studio configures the avatar, voice, personality and animation permissions.
 
 ## Start and connect
 
-On Arch, the optional adapter dependency is `python-mcp` (SDK 1.x, at least 1.26).
-The ordinary companion does not require it. In a checkout environment, install
-`requirements-mcp.txt` alongside the usual GUI requirements.
+On Arch install the optional `python-mcp` dependency (SDK 1.x, at least 1.26).
+For a checkout install `requirements-mcp.txt` in your Python environment alongside
+the GUI dependencies. The normal companion does not need the SDK.
 
 ```sh
 # Installed application:
 domovushka --external-agent --studio
 
-# From a checkout:
+# Checkout:
 ./domovushka --external-agent --studio
 ```
 
-You can also choose **Speech → Conversation → External agent (MCP)** in Studio. This choice
-is remembered. The built-in Chat button is disabled in this mode; the avatar’s
-Chat menu action opens Studio so you can change the source. Choose Built-in chat
-or pass `--builtin-chat` to return to standalone conversation.
+Alternatively select **Speech → Conversation → External agent (MCP)** in Studio.
+This choice is remembered. Built-in chat remains the standalone option; switch
+back in Studio or use `--builtin-chat`. Load an avatar and prepare its voice in
+Studio before speech. MCP requests never install speech engines or model files.
 
-Load an avatar and prepare the desired voice in Studio. External requests use
-already prepared local model files; they do not install an engine or enable native
-automatic model downloads. Custom speech backends need explicit model paths.
-Speech synthesis errors remain visible through presentation status.
-
-Configure a **stdio MCP server** in your external agent. The installed command is:
-
-```sh
-domovushka-mcp
-```
-
-For a checkout, use the absolute path to your environment’s Python, arguments
-`-m vrm_overlay.mcp_server`, and set `PYTHONPATH` to the checkout directory. This
-allows the agent to start the adapter from any working directory. The exact outer
-configuration format depends on your MCP client. A typical server entry is:
+Configure your agent to run `domovushka-mcp` as a **stdio** server. For clients
+using a project `.mcp.json`, an installed example is:
 
 ```json
 {
-  "command": "/usr/bin/domovushka-mcp",
-  "args": []
+  "mcpServers": {
+    "domovushka": {
+      "command": "/usr/bin/domovushka-mcp",
+      "args": []
+    }
+  }
 }
 ```
 
-The adapter only attaches to a companion; it does not launch the GUI or renderer.
-Its stdout is reserved for MCP. Exiting the adapter cancels its pending work and
-leaves the companion running. No model API key is needed by the MCP adapter: the
-external agent owns its model connection. Built-in chat credentials are separate.
+For this checkout, with an environment created at `build/mcp-env`, use:
 
-## Tools
+```json
+{
+  "mcpServers": {
+    "domovushka": {
+      "command": "/home/rab/code/vrm/build/mcp-env/bin/python",
+      "args": ["-m", "vrm_overlay.mcp_server"],
+      "env": {"PYTHONPATH": "/home/rab/code/vrm"}
+    }
+  }
+}
+```
 
-| Tool | Arguments | Result |
+Replace both absolute paths for your checkout/environment. The outer config
+format, project trust and server approval depend on the client. This repository
+does not change user-wide agent configuration or grant host trust. A sandboxed
+agent must allow its adapter to reach the companion's private runtime socket.
+
+The adapter attaches to an already-running companion; it does not launch Studio
+or the renderer. Its stdout is reserved for MCP. It needs no model API key.
+Exiting the adapter cancels its jobs and leaves the companion running.
+
+## Everyday tools
+
+The default discovery list has nine tools, with the common actions first.
+Existing advanced names remain callable; run `domovushka-mcp --advanced-tools`
+to advertise the complete list, including silent gestures and queued status APIs.
+
+| Tool | Example arguments | Behaviour |
 | --- | --- | --- |
-| `avatar_capabilities` | Empty object | Mode/connection/readiness, permitted gesture and expression IDs, limits |
-| `avatar_present` | Required `text`; optional `gesture`, `expression` | Queued presentation ID and state |
-| `avatar_perform` | `gesture` and/or `expression` | Queued presentation without speech |
-| `avatar_status` | `presentation_id` | This session’s current presentation state/error |
-| `avatar_cancel` | `presentation_id` | This session’s cancelled or already terminal presentation |
-| `avatar_hide` | Empty object | Request an animated exit, cancel output and hide |
-| `avatar_summon` | Empty object | Interrupt an exit and replay the entrance |
-| `avatar_toggle` | Empty object | Atomically toggle requested visibility |
-| `avatar_visibility` | Empty object | Actual/requested visibility and lifecycle phase |
-| `avatar_walk` | Relative: `direction` (`left`/`right`) and optional `distance` (24–1600, default 240); absolute: `x` only | Motion ID, destination, state and duration estimate |
-| `avatar_motion_status` | `motion_id` | This session's motion phase, progress, clamping and estimated remaining time |
-| `avatar_motion_cancel` | `motion_id` | Stop walking and return to idle; poll until terminal |
+| `avatar_say` | `{"text":"Hello!"}` | Speak and wait for audio drain; optional `expression` and `gesture` IDs |
+| `avatar_walk` | `{"direction":"left"}` or `{"x":900}` | Walk and wait for actual arrival and idle settling |
+| `avatar_set_visibility` | `{"visible":true}` | Show (`true`) or hide (`false`), waiting for acknowledgement |
+| `avatar_set_runtime` | `{"enabled":false}` | Sleep (`false`) or wake (`true`), waiting for acknowledgement |
+| `avatar_ready` | `{}` | Compact readiness, recovery steps, position and catalogue/prompt revisions |
+| `avatar_prompt` | `{}` | User-configured personality and an MCP-oriented system prompt |
+| `avatar_actions` | `{}` | Permitted expression/gesture IDs and catalogue revision |
+| `avatar_stop` | `{}` | Request cancellation of this session's speech and walking |
+| `avatar_wait` | `{"id":"<returned ID>"}` | Wait for an existing presentation or walk |
 
-Walking requires External-agent mode and a standing humanoid. Its jobs are separate
-from presentation IDs. Poll until `completed`, `cancelled` or `failed`; an estimated
-duration does not prove completion. Completion includes arrival and the final idle
-blend. One walk owns the body; wait for it before requesting a presentation.
-Use `{"direction":"right","distance":350}` for relative travel or `{"x":900}`
-to put the viewport centre at an absolute X. Do not mix the forms. Both clamp to
-the current workarea; status reports `requested_x`, reachable `target_x`, current
-`x` and `clamped`. Capabilities expose the current position, workarea and coordinate
-limits. X11 uses desktop pixels; Wayland uses output-local logical coordinates.
-See [walking, timing and limits](locomotion.md).
+Plain speech needs no catalogue lookup or preliminary capabilities call. On a
+failure, read the structured `code`, `message` and optional `next_action`. For
+example, `hidden` directs the agent to `avatar_set_visibility` with `visible:true`;
+`suspended` directs it to wake the avatar. A wrong conversation mode names the
+exact Studio setting instead of silently changing the user's selection.
 
-Visibility tools work in both conversation modes. Hide and summon affect the
-whole companion and survive adapter disconnection. Hiding cancels all current
-speech and presentations, including work from other sessions. Presentations are
-rejected while hidden or exiting; explicitly summon first. These calls acknowledge
-the request before its animation finishes. Query `avatar_visibility` for
-`visible`, `requested_visible` and `phase` (`visible`, `entering`, `exiting`,
-`hiding`, `hidden`, or `failed`). Actual visibility follows renderer snapshots
-and acknowledged visibility commands. Studio and the global shortcut use this same lifecycle. See
-[hide/summon controls](studio.md#hiding-and-summoning).
+`avatar_say`, `avatar_walk` and the two `avatar_set_*` tools wait by default.
+They accept `wait:false` for immediate acknowledgement. The default wait limit
+is 30 seconds; `timeout_seconds` accepts 0.05–1200. A wait timeout returns
+`done:false`, `wait_timed_out:true` and a `next_action`. The job continues;
+**do not submit it again**. Use `avatar_wait` for the returned ID. Terminal states
+are `completed`, `cancelled` and `failed`; estimates never prove completion.
+Failed jobs return MCP `isError:true`. Cancellation is a normal result and should
+be respected rather than retried automatically.
 
-Input schemas reject unknown fields. Text must be nonblank and at most 4096
-characters. Pass plain spoken text; inline character cues are not parsed as actions.
-Gesture/expression IDs come from `avatar_capabilities`, not model filenames or
-arbitrary paths. Both an animation’s library checkbox and **Available to LLM**
-permission must be enabled for it to appear to an external agent. A gesture plays
-one pass, respecting posture bridges and the clip’s floor-contact policy.
+To walk and talk together:
 
-States are `queued`, `running`, `presenting`, `completed`, `cancelled` or `failed`.
-Acceptance is immediate and does not guarantee successful synthesis. Completion
-waits for audio drain and a requested gesture to finish. Expression-only requests
-hold for about four seconds. Large replies should be summarized before speech.
+```text
+avatar_walk {"direction":"right","distance":200,"wait":false}
+avatar_say  {"text":"Let me show you over here."}
+avatar_wait {"id":"<walk ID from the first call>"}
+```
 
-The queue allows 16 unfinished presentations, retains at most 128 status records,
-and expires unfinished work after 20 minutes. IDs are scoped to one adapter
-connection and are not durable across restarts. Each adapter session can cancel
-only its own requests; disconnection cancels its unfinished work. SDK request
-cancellation is distinct from cancelling a presentation already accepted: use
-`avatar_cancel` for that presentation ID.
+Speech and expressions can overlap walking in either start order. Gestures need
+the body: requests containing one are rejected during walking, and starting a
+walk cancels unfinished gesture-bearing presentations. A combined walk-and-speak
+call is not implemented. `preparing` accurately describes gait loading/viewport
+settling; it does not claim that the avatar has already started moving.
 
-Mode/model/library/voice changes or revoked action access invalidate pending work.
-Manual Studio animation controls and voice previews take precedence. Studio’s
-**Stop external output** cancels all external work without changing the selected
-conversation source. Switching back to Built-in chat also clears external output.
-These controls also stop an active walking job and return it to standing idle.
+Walking requires a standing humanoid. Relative `direction` is `left` or `right`,
+with optional positive `distance` (24–1600, default 240). Absolute `x` is finite
+and within -131072–131072; never combine it with direction/distance. It targets
+the viewport centre in X11 desktop pixels or Wayland output logical coordinates.
+Relative travel keeps workarea bounds; absolute travel can leave the screen.
+`avatar_ready` reports position/workarea and walking readiness. See
+[locomotion](locomotion.md) for detailed phases and geometry.
 
-## Private sockets and multiple instances
+Hide can play an exit animation; show can replay an entrance. The wait confirms
+visibility acknowledgement, not completion of an entrance animation. Sleep
+immediately stops rendering/simulation and cancels speech/walking. Wake preserves
+prior visibility and manual playback/pause; it never replays cancelled jobs.
+Visibility and power are companion-wide, work in either conversation mode and
+persist beyond adapter disconnection. `avatar_stop` affects only its own session;
+walking may still be settling into idle when it returns. See
+[runtime power](runtime-power.md) and [Studio controls](studio.md).
 
-The default companion endpoint is
-`$XDG_RUNTIME_DIR/domovushka/companion.sock`, with the same private per-user fallback
-directory as the renderer. It is a separate API from `renderer.sock`; it supports
-multiple adapters while the Qt controller remains the sole renderer client.
-The socket is mode 0600 and its parent must be user-owned with mode 0700.
+## Personality and the system prompt
 
-A custom renderer socket gets a separate presentation endpoint in the private
-runtime directory. For explicit multi-instance setup, pass a private presentation
-path to both processes:
+Call `avatar_prompt` once when adopting the avatar persona. It returns the exact
+user-authored `character_prompt`, an effective `system_prompt` for MCP and a
+revision. The MCP contract uses tools and plain speech. To inspect the exact
+built-in chat prompt, including its inline cue catalogue, request
+`{"format":"builtin"}`. Those inline cues are for built-in chat only.
+
+The same MCP-oriented prompt is available as resource `avatar://prompt` and the
+argument-free MCP prompt template `avatar_character`. These are user-configured
+persona instructions, subject to the agent host's own instructions. They do not
+set the host's system prompt automatically. Provider endpoints, model settings,
+keyring credentials and chat history are not exported. User-authored prompt text
+is shared as configured, so keep secrets out of that text.
+
+## Status, progress and subscriptions
+
+Waited calls emit progress notifications when the client supplies a progress token.
+Updates describe phases; they do not manufacture a completion percentage. Clients
+without progress support still receive the final tool result.
+
+Four JSON resources support reads and optional change subscriptions:
+
+| Resource | Contents |
+| --- | --- |
+| `avatar://ready` | Visibility, power, readiness, position and revision hints |
+| `avatar://actions` | Permitted action catalogue |
+| `avatar://prompt` | Configured personality and MCP system prompt |
+| `avatar://session` | Retained presentations/motions owned by this adapter session |
+
+Changed subscribed snapshots generate resource-update notifications. The adapter
+checks only subscribed resources, up to four times per second, coalescing changes.
+This is snapshot notification, not a lossless event log. Session snapshots retain
+terminal states/reasons within the bounded job history. No notification is sent
+for an unsubscribed resource. Delivery does not guarantee a new LLM turn; that
+depends on the external host. Blocking calls work without subscriptions.
+
+Presentation status includes `text` and `spoken_text` (text passed to synthesis,
+empty before synthesis submission). This does not claim knowledge of an engine's
+internal normalization or the portion heard before interruption. Cancellation
+adds `reason`, for example `user_drag`, `user_orbit`, `user_zoom`, `menu_stop`,
+`studio_stop`, `hidden`, `suspended`, `voice_preview`, `agent_cancel` or
+`configuration_changed`. Walking preserves the reason through idle settling.
+
+## Advanced tools and ownership
+
+`--advanced-tools` additionally advertises `avatar_capabilities`, `avatar_present`,
+`avatar_perform`, `avatar_status`, `avatar_cancel`, `avatar_motion_status`,
+`avatar_motion_cancel`, `avatar_hide`, `avatar_summon`, `avatar_toggle`,
+`avatar_visibility`, `avatar_suspend`, `avatar_resume` and `avatar_runtime_status`.
+Their existing arguments remain supported. `avatar_present` and `avatar_perform`
+are queued by default and now optionally accept `wait:true` and `timeout_seconds`.
+Status/cancel calls use `presentation_id` or `motion_id`; `avatar_wait` accepts
+either job's ordinary `id`. The old visibility/power primitives acknowledge
+immediately. `avatar_capabilities` retains the full discovery result.
+
+Text must be nonblank and at most 4096 characters. Unknown fields are rejected.
+Action IDs come from `avatar_actions` or legacy capabilities, never filenames or
+renderer IPC. Animation master and **Available to LLM** permissions both apply.
+Gestures play one pass; expression-only presentations hold for about four seconds.
+
+The presentation queue allows 16 unfinished jobs, retains up to 128 statuses and
+expires unfinished work after 20 minutes. Walking retains up to 128 statuses.
+IDs belong to one companion connection and are not durable across reconnects.
+Each session can inspect/cancel only its own jobs. A protocol cancellation of a
+waiting request cancels that request's accepted job, including an acceptance race;
+it does not stop unrelated jobs. Once a queued call has returned, use
+`avatar_stop` or the ID cancellation tools. Cancelling a visibility/power wait
+does not undo the companion-wide request. Adapter disconnection cancels its jobs.
+
+Mode/model/library/voice changes invalidate pending work. Manual Studio controls,
+voice previews and user drag/orbit/zoom take precedence. **Stop external output**
+in Studio cancels all external work; source selection remains unchanged.
+
+## Private sockets and connection failures
+
+The default companion endpoint is `$XDG_RUNTIME_DIR/domovushka/companion.sock`,
+with the same private per-user fallback as renderer sockets. It is separate from
+`renderer.sock`; Qt remains the single renderer IPC owner. The parent is private
+mode 0700 and the socket is 0600. At most eight adapters can connect at once.
+
+For an explicit multi-instance setup:
 
 ```sh
 domovushka --external-agent --companion-socket /path/to/private/companion.sock
 domovushka-mcp --companion-socket /path/to/private/companion.sock
 ```
 
-Do not substitute the renderer’s `--socket` path for this endpoint. Connections
-that fail or time out are not automatically retried; an interrupted request may
-already have run. At most eight adapter connections are accepted at once.
+Initial attachment retries for up to one second before reporting
+`companion_unavailable`; no command was sent. Once sending starts, a lost
+connection reports `session_lost` and warns that the command may have run.
+Commands are never replayed automatically. A subsequent connection is a new
+session; old IDs cannot be adopted. Do not use the renderer socket as this endpoint.
 
-## Instructions to give your agent
+## Verification and remaining scope
 
-You can point an agent at this section as its avatar integration guide:
+`make test PYTHON=/path/to/environment/bin/python` includes official SDK client
+tests for tools, prompts/resources, subscriptions, progress, cancellation and
+wait timeouts, plus controller/transport tests. No paid model API is used.
 
-- Discover `avatar_capabilities` before presenting, and refresh it after an avatar,
-  voice or permissions change. Ask the user to configure Studio if it is not ready.
-- Continue using your own tools for file searches, music, email and scheduled work.
-  Use the avatar to present selected results; it does not provide those tools.
-- Speak concise final results when useful. Do not read raw logs, credentials,
-  Markdown or control syntax aloud. Use only the advertised action IDs.
-- Treat a returned ID as queued work. Inspect `avatar_status` when completion
-  matters, and report a failed presentation honestly. Use `avatar_cancel` to
-  interrupt your previous presentation rather than enqueueing a competing reply.
-- The user may change source or use local controls at any time. Respect cancelled
-  work instead of repeatedly resubmitting it. Leave Studio and renderer lifecycle
-  to the companion; closing your connection does not quit the application.
-
-Automatic narration of every host response, user input from Studio into an agent,
-background event delivery and scheduling require support in the external harness;
-MCP presentation tools alone do not create those connections. Pointing, visual
-effects, remote HTTP transport and externally supplied audio are future work.
-
-## Verification
-
-`make test PYTHON=/path/to/environment/bin/python` includes an official-client
-stdio test when the optional SDK is available, plus fake-renderer presentation,
-ownership, cancellation and source-selection checks. No model API call is used.
-
-For an optional real-renderer check with bundled assets and an already prepared
-default local voice:
+With bundled assets and an already prepared local default voice:
 
 ```sh
 python3 tests/mcp_smoke.py --backend x11
 python3 tests/mcp_smoke.py --backend x11 --no-speech
 ```
 
-The first command exercises actual local synthesis/playback and the second needs
-no voice. Both use isolated controller settings, animation copies and sockets. Use
-the Python environment containing the SDK and PySide6. The Hyprland machine can
-run the same check with `--backend wayland`.
+Use an environment containing PySide6 and the optional SDK. Tests isolate settings,
+animation copies and sockets. Run `--backend wayland` on Hyprland.
+
+Pointing/look-at, on-screen captions, visual effects, external audio, remote HTTP
+transport and combined walk-and-speak requests remain future work. Filesystem,
+mail, scheduling and desktop-state discovery belong to the external agent. See
+the [improvement plan](mcp-improvements.md) for follow-up work.
