@@ -5,8 +5,8 @@ Studio. `Relax.vrma` is an optional idle; `Enter_from_left.vrma` is recognized a
 an optional startup clip. Studio's Previous/Next controls
 work through the selected library; `make test-ui` tests all files it finds.
 
-The [CC0 starter pack](../assets/starter/README.md) has a separate versioned
-library and two avatars selectable through **Starter avatars…** in Studio.
+The [starter pack](../assets/starter/README.md) has separate versioned motion
+libraries. Choose Vespa or Sendagaya Shibu through **Choose / import avatar…** in Studio.
 For additional user content, supply a VRM/glTF avatar
 with `./domovushka --model /path/to/avatar.vrm` and select an animation folder
 using `--animation-dir /path/to/animations` or Studio's file picker.

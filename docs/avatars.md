@@ -1,14 +1,14 @@
 # Avatar library
 
 Open Studio → **Choose / import avatar…**. The gallery works before connecting to
-the renderer. Discover includes the bundled Sendagaya Shibu anime model, plus
+the renderer. Discover includes the bundled Vespa and Sendagaya Shibu models, plus
 creator pages for Rian, Amane and Keiro. Select a card to see its author, terms
 summary and import instructions. The basic Kenney fox is still supplied as a
 rig/animation example, but is no longer featured.
 
 ## Add a companion
 
-For the included model, select its card and **Use avatar**. Its matching motions
+For either included model, select its card and **Use avatar**. Its matching motions
 and camera profile are applied automatically.
 
 For a creator-hosted model:

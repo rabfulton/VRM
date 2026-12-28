@@ -1,7 +1,7 @@
 # Arch packaging and installation
 
 The [PKGBUILD](../packaging/arch/PKGBUILD) builds `domovushka-git` for x86_64 Arch
-derivatives, including both renderer backends, Studio and the CC0 starter pack.
+derivatives, including both renderer backends, Studio and the starter pack.
 Hyprland and Xorg are the maintained desktop targets. The project is MIT licensed;
 bundled components retain their own notices.
 
@@ -156,7 +156,7 @@ The recipe separates `depends`, `makedepends`, `checkdepends` and `optdepends`; 
 [VCS package guidelines](https://wiki.archlinux.org/title/VCS_package_guidelines)
 for `pkgver()`, sources and package relationships. The installed licence directory
 includes the project's MIT licence plus bundled-library and protocol notices;
-the starter pack also retains its provenance and CC0 documents.
+the starter pack also retains its provenance, MIT licence and CC0 dedication.
 
 The explicit audio, Qt plugin and GLFW extension dependencies can produce
 namcap "may not be needed" warnings because these paths include runtime loading

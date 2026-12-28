@@ -317,7 +317,8 @@ struct SpringRuntime {
     RuntimeCollider *colliders;
     int collider_count;
     unsigned char *garments;
-    double accumulator;
+    double accumulator, air_time;
+    float air_weight;
     SpringStats stats;
 };
 
@@ -684,7 +685,11 @@ void spring_bones_init(GltfModel *model) {
 /* Reset to rest pose */
 void spring_bones_reset(GltfModel *model) {
     if (!model) return;
-    if (model->spring_runtime) model->spring_runtime->accumulator = 0;
+    if (model->spring_runtime) {
+        model->spring_runtime->accumulator = 0;
+        model->spring_runtime->air_weight = 0;
+        model->spring_runtime->air_time = 0;
+    }
 
     /* Restore all spring rotations before refreshing their world-space tails. */
     for (int g=0;g<model->spring_group_count;g++) {
@@ -721,7 +726,14 @@ void spring_bones_reset(GltfModel *model) {
 }
 
 /* Advance spring chains and resolve contacts at the fixed simulation step. */
-static void spring_step(GltfModel *model, float dt, float alpha) {
+static void spring_step(GltfModel *model, float dt, float alpha, bool playing) {
+    struct SpringRuntime *rt = model->spring_runtime;
+    /* Ramp from rest and let paused poses settle. Use the same 120 Hz clock
+     * as inertia, so looping a clip never restarts the air movement. */
+    rt->air_weight = playing ? fminf(1, rt->air_weight + 2*dt)
+                             : fmaxf(0, rt->air_weight - 3*dt);
+    if (rt->air_weight > 0) rt->air_time += dt;
+
     for (int g = 0; g < model->spring_group_count; g++) {
         SpringBoneGroup *group = &model->spring_groups[g];
         if (!group->joints || group->joint_count == 0) continue;
@@ -821,6 +833,19 @@ static void spring_step(GltfModel *model, float dt, float alpha) {
             float grav_dir_use[3] = {grav_dir[0], grav_dir[1], grav_dir[2]};
             v3_scale(grav_dir_use, dt * dt * 60.0f * grav_power, external);
 
+            if (group->air_response > 0 && rt->air_weight > 0 && stiffness > 0) {
+                /* Sample a shared breeze in world space. A shorter secondary
+                 * wave and the moving sample positions separate nearby tips.
+                 * Limit the force relative to the authored restoring force. */
+                double t = rt->air_time;
+                float tip = (float)(i + 1) / group->joint_count;
+                float force = fminf(0.10f, 0.12f * stiffness) * group->air_response
+                              * rt->air_weight * tip * dt * dt * 60.0f;
+                external[0] += force * (float)(0.72 * sin(2.17*t + 2*world_pos[2])
+                                  + 0.28 * sin(4.83*t + 9*world_pos[0] - 3*world_pos[1]));
+                external[2] += force * 0.24f * (float)sin(2.93*t - 5*world_pos[0]);
+            }
+
             /* nextTail = currentTail + inertia + stiffness + external */
             float next_tail[3];
             memcpy(next_tail, joint->current_tail, 3*sizeof(float));
@@ -891,7 +916,7 @@ static void spring_step(GltfModel *model, float dt, float alpha) {
 
 /* Fixed physics clock, independent of rendering rate. Collider motion is
  * interpolated across catch-up steps; long stalls reset velocity instead. */
-void spring_bones_update(GltfModel *model, float dt) {
+void spring_bones_update_playback(GltfModel *model, float dt, bool playing) {
     if (!model || !model->spring_runtime || !isfinite(dt) || dt<=0) return;
     struct SpringRuntime *rt=model->spring_runtime;
     if (dt>0.25f) {
@@ -908,9 +933,13 @@ void spring_bones_update(GltfModel *model, float dt) {
     rt->stats.contacts=rt->stats.unresolved_contacts=0;
     rt->stats.max_penetration=rt->stats.garment_arm_penetration=0;
     rt->stats.steps=steps;
-    for (int i=0;i<steps;i++) spring_step(model,(float)step,(float)(i+1)/steps);
+    for (int i=0;i<steps;i++) spring_step(model,(float)step,(float)(i+1)/steps,playing);
     rt->accumulator -= steps*step;
     capture_colliders(model,1);
+}
+
+void spring_bones_update(GltfModel *model, float dt) {
+    spring_bones_update_playback(model, dt, false);
 }
 
 SpringStats spring_bones_stats(const GltfModel *model) {

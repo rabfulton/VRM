@@ -46,7 +46,7 @@ ifeq ($(USE_OZZ),1)
   LDLIBS += $(OZZ_LIBS)
 endif
 
-C_SRC = src/main.c src/app_paths.c $(PLATFORM_SRC) src/gem_menu.c src/walk_motion.c src/renderer.c src/input_mask.c src/hit_capture.c src/audio.c src/event.c src/viseme.c src/camera.c src/gltf_loader.c src/bounds.c src/expressions.c src/pose.c src/ipc.c src/animator.c src/transition.c src/spring_bones.c src/physics_config.c src/anim_config.c src/settings.c deps/cjson/cJSON.c
+C_SRC = src/main.c src/app_paths.c $(PLATFORM_SRC) src/gem_menu.c src/walk_motion.c src/renderer.c src/input_mask.c src/hit_capture.c src/audio.c src/event.c src/viseme.c src/camera.c src/gltf_loader.c src/bounds.c src/expressions.c src/pose.c src/palm_contact.c src/ipc.c src/animator.c src/transition.c src/spring_bones.c src/physics_config.c src/anim_config.c src/settings.c deps/cjson/cJSON.c
 CXX_SRC = src/gltf_loader_impl.cpp src/tinygltf_impl.cpp src/foot_lock.cpp
 ifeq ($(USE_OZZ),1)
   CXX_SRC += src/ozz_bridge.cpp
@@ -156,32 +156,39 @@ $(TEST_BUILD_DIR)/walk-motion-test: tests/walk_motion_test.c src/walk_motion.c s
 $(TEST_BUILD_DIR)/app-paths-probe: tests/app_paths_probe.c src/app_paths.c src/app_paths.h | $(TEST_BUILD_DIR)
 	$(CC) $(TEST_CFLAGS) tests/app_paths_probe.c src/app_paths.c -o $@
 
+$(TEST_BUILD_DIR)/palm_contact.o: src/palm_contact.c src/palm_contact.h src/gltf_loader.h | $(TEST_BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) -Ideps/cglm/include -c src/palm_contact.c -o $@
+
+$(TEST_BUILD_DIR)/palm-contact-test: tests/palm_contact_test.c $(TEST_BUILD_DIR)/palm_contact.o $(TEST_BUILD_DIR)/pose.o
+	$(CC) $(TEST_CFLAGS) $^ -o $@ -lm
+
+$(TEST_BUILD_DIR)/pose.o: src/pose.c src/gltf_loader.h | $(TEST_BUILD_DIR)
+	$(CC) $(TEST_CFLAGS) -c src/pose.c -o $@
+
 ifeq ($(USE_OZZ),1)
-$(TEST_BUILD_DIR)/animator.o: src/animator.c src/animator.h src/ozz_bridge.h src/foot_lock.h | $(TEST_BUILD_DIR)
+$(TEST_BUILD_DIR)/animator.o: src/animator.c src/animator.h src/ozz_bridge.h src/foot_lock.h src/palm_contact.h src/gltf_loader.h | $(TEST_BUILD_DIR)
 	$(CC) $(TEST_CFLAGS) -DVRM_USE_OZZ=1 -c src/animator.c -o $@
 
 $(TEST_BUILD_DIR)/transition.o: src/transition.c src/transition.h | $(TEST_BUILD_DIR)
 	$(CC) $(TEST_CFLAGS) -c src/transition.c -o $@
 
-$(TEST_BUILD_DIR)/pose.o: src/pose.c src/gltf_loader.h | $(TEST_BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) -c src/pose.c -o $@
-
 $(TEST_BUILD_DIR)/foot-lock-test: tests/foot_lock_test.cpp src/foot_lock.cpp src/foot_lock.h $(TEST_BUILD_DIR)/pose.o $(OZZ_LIBS)
 	$(CXX) $(filter-out -std=c11,$(TEST_CFLAGS)) -std=c++20 -DVRM_USE_OZZ=1 -Ideps/cglm/include -Ideps/ozz-animation/include tests/foot_lock_test.cpp src/foot_lock.cpp $(TEST_BUILD_DIR)/pose.o $(OZZ_LIBS) -o $@ -lm
 
-$(TEST_BUILD_DIR)/animation-transition-test: tests/animation_transition_test.cpp src/ozz_bridge.cpp src/ozz_bridge.h src/foot_lock.cpp src/foot_lock.h $(TEST_BUILD_DIR)/pose.o $(TEST_BUILD_DIR)/animator.o $(TEST_BUILD_DIR)/transition.o $(OZZ_LIBS)
-	$(CXX) $(filter-out -std=c11,$(TEST_CFLAGS)) -std=c++20 -DVRM_USE_OZZ=1 -Ideps/cglm/include -Ideps/ozz-animation/include tests/animation_transition_test.cpp src/ozz_bridge.cpp src/foot_lock.cpp $(TEST_BUILD_DIR)/pose.o $(TEST_BUILD_DIR)/animator.o $(TEST_BUILD_DIR)/transition.o $(OZZ_LIBS) -o $@ -lm
+$(TEST_BUILD_DIR)/animation-transition-test: tests/animation_transition_test.cpp src/ozz_bridge.cpp src/ozz_bridge.h src/foot_lock.cpp src/foot_lock.h $(TEST_BUILD_DIR)/pose.o $(TEST_BUILD_DIR)/animator.o $(TEST_BUILD_DIR)/palm_contact.o $(TEST_BUILD_DIR)/transition.o $(OZZ_LIBS)
+	$(CXX) $(filter-out -std=c11,$(TEST_CFLAGS)) -std=c++20 -DVRM_USE_OZZ=1 -Ideps/cglm/include -Ideps/ozz-animation/include tests/animation_transition_test.cpp src/ozz_bridge.cpp src/foot_lock.cpp $(TEST_BUILD_DIR)/pose.o $(TEST_BUILD_DIR)/animator.o $(TEST_BUILD_DIR)/palm_contact.o $(TEST_BUILD_DIR)/transition.o $(OZZ_LIBS) -o $@ -lm
 
 OZZ_TEST = $(TEST_BUILD_DIR)/animation-transition-test
 FOOT_TEST = $(TEST_BUILD_DIR)/foot-lock-test
 endif
 
-test: $(TEST_BUILD_DIR)/physics-config-test $(TEST_BUILD_DIR)/walk-motion-test $(TEST_BUILD_DIR)/app-paths-probe $(TEST_BUILD_DIR)/ipc-server $(TEST_BUILD_DIR)/audio-test $(TEST_BUILD_DIR)/transition-test $(TEST_BUILD_DIR)/spring-test $(TEST_BUILD_DIR)/viseme-default-test $(TEST_BUILD_DIR)/expression-test $(TEST_BUILD_DIR)/anim-config-test $(TEST_BUILD_DIR)/bounds-test $(TEST_BUILD_DIR)/input-mask-test $(TEST_BUILD_DIR)/settings-test $(TEST_BUILD_DIR)/frame-clock-test $(TEST_BUILD_DIR)/gem-menu-test $(OZZ_TEST) $(FOOT_TEST)
+test: $(TEST_BUILD_DIR)/palm-contact-test $(TEST_BUILD_DIR)/physics-config-test $(TEST_BUILD_DIR)/walk-motion-test $(TEST_BUILD_DIR)/app-paths-probe $(TEST_BUILD_DIR)/ipc-server $(TEST_BUILD_DIR)/audio-test $(TEST_BUILD_DIR)/transition-test $(TEST_BUILD_DIR)/spring-test $(TEST_BUILD_DIR)/viseme-default-test $(TEST_BUILD_DIR)/expression-test $(TEST_BUILD_DIR)/anim-config-test $(TEST_BUILD_DIR)/bounds-test $(TEST_BUILD_DIR)/input-mask-test $(TEST_BUILD_DIR)/settings-test $(TEST_BUILD_DIR)/frame-clock-test $(TEST_BUILD_DIR)/gem-menu-test $(OZZ_TEST) $(FOOT_TEST)
 	$(if $(OZZ_TEST),$(OZZ_TEST),true)
 	$(if $(FOOT_TEST),$(FOOT_TEST),true)
 	$(TEST_BUILD_DIR)/audio-test
 	$(TEST_BUILD_DIR)/transition-test
 	$(TEST_BUILD_DIR)/spring-test
+	$(TEST_BUILD_DIR)/palm-contact-test
 	$(TEST_BUILD_DIR)/viseme-default-test
 	$(TEST_BUILD_DIR)/expression-test
 	$(TEST_BUILD_DIR)/anim-config-test

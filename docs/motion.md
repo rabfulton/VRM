@@ -58,6 +58,41 @@ captured at transition start so changing a slider cannot jump a transition midwa
 Default master duration is 0.45 seconds; automatic durations are bounded to 0.2–0.8
 seconds. Legacy animation sampling still switches immediately.
 
+## Air movement for spring chains
+
+Set `extras.vrmOverlay.airResponse` on the first joint node of a VRM spring
+chain to a number greater than 0 and at most 1. Higher values give the tips
+more sway during animation playback. Missing or out-of-range values leave
+the chain unaffected. Vespa uses this for hair only.
+
+The breeze runs on the 120 Hz spring clock. It builds over half a second,
+continues through animation loops and fades over a third of a second on
+pause so the chains can settle. This is a Domovushka extension. Other
+viewers can still simulate the authored VRM springs. Check the node extras
+after re-exporting a model, since editors may discard them.
+
+## Palm contact during claps
+
+An avatar can opt into the renderer's palm correction by setting the boolean
+`extras.vrmOverlay.palmContacts` on the root glTF object to `true`.
+The solver expects metre units, unit scale, direct upper arm → forearm → hand
+chains, mapped humanoid fingers and authored sphere colliders on both wrists.
+In hand space, both palms face −Y and the fingers extend along −X on the
+left and +X on the right. The rest pose should have open fingers.
+
+For nearby hands with opposing palms and similarly directed fingers, the
+renderer measures signed separation along the palm normals. This preserves
+the order of the hands even if a sample lands past contact. It opens the
+fingers toward their rest pose, fits the wrists to the two collider surfaces
+and solves both elbows without changing limb lengths. It skips unreachable
+targets. The correction runs after transition history capture and before the
+spring step. Seeking and bounds sampling use the same pose correction.
+
+This applies to clapping gestures within the solver's reach. Crossed arms,
+interlaced fingers and object grasps are outside its scope. The garment
+collision setting controls the springs separately. The flag is specific to
+Domovushka and may need restoring after re-export from a modelling tool.
+
 ## How to review
 
 Restart the renderer and Studio after rebuilding. Use the ozz backend in Studio's

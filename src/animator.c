@@ -3,6 +3,7 @@
  */
 
 #include "animator.h"
+#include "palm_contact.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -485,6 +486,7 @@ void animator_update(Animator *anim, float dt) {
   if (g_ozz_ready && g_ozz_enabled) ozz_bridge_record_pose(model, dt);
 #endif
   foot_lock_apply(&anim->foot_lock, model, dt);
+  palm_contact_apply(model);
 }
 
 void animator_play(Animator *anim, float speed) {
@@ -525,6 +527,7 @@ void animator_set_time(Animator *anim, float t) {
 #ifdef VRM_USE_OZZ
     if (g_ozz_ready && g_ozz_enabled) ozz_bridge_record_pose(anim->model, 0);
 #endif
+    palm_contact_apply(anim->model);
   }
 }
 
@@ -560,6 +563,7 @@ void animator_set_animation(Animator *anim, int index) {
 #ifdef VRM_USE_OZZ
     if (g_ozz_ready && g_ozz_enabled) ozz_bridge_record_pose(anim->model, 0);
 #endif
+    palm_contact_apply(anim->model);
   }
 }
 
@@ -723,6 +727,10 @@ void animator_sample_frame(GltfModel *model, int anim_idx, float time) {
 #else
   sample_animation(model, &model->animations[anim_idx], time);
 #endif
+  if (model->palm_contacts) {
+    gltf_update_transforms(model);
+    palm_contact_apply(model);
+  }
 }
 
 void animator_set_use_ozz(Animator *anim, bool enabled) {

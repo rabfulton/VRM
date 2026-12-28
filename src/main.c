@@ -2026,7 +2026,7 @@ int main(int argc, char *argv[]) {
         spring_bones_reset(&app.model);
         app.spring_pose_pending=false;
       }
-      spring_bones_update(&app.model, dt);
+      spring_bones_update_playback(&app.model, dt, app.animator.playing);
       gltf_update_transforms(&app.model);
 
       /* Balance against utterance activity, not individual phoneme amplitude,

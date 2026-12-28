@@ -19,7 +19,7 @@ PKGBUILD. GitHub Actions builds are planned for later.
 - `animation/`: local animation library; only its setup README belongs in Git.
 - `build/`, `deps/_build/`: generated tests, dependency builds and speech downloads.
 
-The audited [CC0 starter pack](../assets/starter/README.md) is versioned separately
+The [starter pack](../assets/starter/README.md) is versioned separately
 from user assets, with a reproducible build recipe and licence/provenance records.
 Additional user avatars, animation packs, model weights, generated binaries/objects
 and local settings are excluded from source changes. Keep asset notices with your local

@@ -42,8 +42,39 @@ static float length(const float *v) { return sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]
 static void simulate(GltfModel *m,int fps,int seconds) {
     for(int i=0;i<fps*seconds;i++)spring_bones_update(m,1.0f/fps);
 }
+
+static void test_air_response(void) {
+    const int rates[] = {30, 60, 120, 144};
+    float reference[3] = {0};
+    for (int i=0; i<4; i++) {
+        GltfModel m=fixture(0,0,0);
+        SpringBoneGroup *group=m.spring_groups;
+        group->joints[0].stiffness=0.65f;
+        spring_bones_init(&m);
+        float *tail=group->joints[0].current_tail;
+        int fps=rates[i];
+        /* No metadata means no wind, even during active playback. */
+        for (int frame=0; frame<fps; frame++)
+            spring_bones_update_playback(&m,1.0f/fps,true);
+        assert(tail[0]==0 && tail[2]==0);
+        group->air_response=1;
+        for (int pass=0; pass<2; pass++) {
+            spring_bones_reset(&m);
+            for (int frame=0; frame<fps; frame++)
+                spring_bones_update_playback(&m,1.0f/fps,true);
+            assert(fabsf(tail[0])>0.01f && fabsf(length(tail)-1)<1e-5f);
+            if (!i && !pass) memcpy(reference,tail,sizeof(reference));
+            for (int k=0; k<3; k++) assert(fabsf(tail[k]-reference[k])<1e-5f);
+        }
+        simulate(&m,fps,10);
+        assert(fabsf(tail[0])<1e-4f && fabsf(tail[2])<1e-4f);
+        cleanup(&m);
+    }
+}
+
 int main(void) {
     g_spring_gravity=1;g_spring_drag=1;g_spring_stiffness=1;g_spring_cloth_mode=0;
+    test_air_response();
     /* A body volume touching the middle of a skirt bone must be considered,
        even when both endpoints are outside it and the file omitted arm groups. */
     for(int capsule=0;capsule<2;capsule++) {

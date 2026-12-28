@@ -218,6 +218,7 @@ typedef struct {
   SpringJoint *joints;   /* Runtime joint state (bone_count - 1 pairs) */
   int joint_count;       /* Number of active joint pairs */
   float avg_bone_length; /* Average bone length in chain */
+  float air_response; /* Opt-in wind response of the spring root, 0..1 */
 } SpringBoneGroup;
 
 /* Complete glTF model */
@@ -266,6 +267,7 @@ typedef struct {
   SpringColliderGroup *spring_colliders;
   int spring_collider_count;
   struct SpringRuntime *spring_runtime;
+  bool palm_contacts; /* Asset opt-in for opposing palm IK. */
 
   /* VRM expressions (blendshapes) - parsed from VRM 0.x/1.0 */
   struct VrmExpressionMap *vrm_expressions;

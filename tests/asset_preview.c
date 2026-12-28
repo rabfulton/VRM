@@ -30,7 +30,7 @@ int main(int argc,char **argv) {
     g_spring_gravity=1;
     for(int frame=0;frame<(int)(duration*fps);frame++) {
       if(motion)animator_update(&animator,1.0f/fps);
-      gltf_update_transforms(&model);spring_bones_update(&model,1.0f/fps);
+      gltf_update_transforms(&model);spring_bones_update_playback(&model,1.0f/fps,animator.playing);
     }
     gltf_update_transforms(&model);
   }

@@ -16,7 +16,7 @@ verified downloads, preview and cancellation. QML chat now streams API replies,
 stores endpoint-scoped keys in the OS keyring, speaks sentences as they arrive,
 and executes user-selected library animations and supported expressions. See [chat](chat.md).
 
-The audited CC0 starter pack and avatar import library now provide a usable first
+The starter pack and avatar import library now provide a usable first
 launch without additional user assets. Native Wayland is merged and has been
 exercised on a second machine. The maintained desktop targets are **Hyprland and
 Xorg**. Other compositor integrations are welcome through contributed PRs; broad
@@ -52,7 +52,7 @@ Validate in a clean Arch build environment, inspect the package with namcap, and
 launch from an unrelated directory with read-only installed resources and fresh
 user settings. Exercise persistence, starter animation edits, upgrade preservation
 and removal without deleting user data. The project is now MIT licensed and
-installation includes third-party notices. The CC0 starter pack already supplies
+installation includes third-party notices. The starter pack already supplies
 redistributable starter/test content.
 
 ## 2. External agents through MCP

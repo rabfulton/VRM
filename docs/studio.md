@@ -29,9 +29,9 @@ python3 -m pip install -r requirements-gui.txt
 ```
 
 Studio connects to the default socket, starting a renderer if none is listening.
-The versioned [starter pack](../assets/starter/README.md) provides two selectable
+The versioned [starter pack](../assets/starter/README.md) provides three
 avatars and matching libraries. The legacy local `test.vrm` is still preferred
-when present; it is not distributed. A fresh installation can use the starter anime avatar.
+when present. A fresh installation defaults to Sendagaya Shibu.
 A new renderer loads the selected model, plays a configured startup once,
 then transitions to an idle and enables blinking. Studio starts hidden; pass
 `--studio` to show it immediately. Missing assets/errors open it automatically.
@@ -102,7 +102,7 @@ runtime preserves its current model, playback and behaviour state.
 ## Controls
 
 - Avatar: **Choose / import avatar…** opens a thumbnail gallery with Discover and
-  My avatars. Use the included anime companion, visit creator download pages, or
+  My avatars. Choose Vespa or Sendagaya Shibu, visit creator download pages, or
   import/drop a local VRM, GLB, glTF or ZIP. ZIPs offer a variant picker. Imported
   models are copied to user data and remain available after restart; **Use avatar**
   activates one. Browsing and importing also work while disconnected.

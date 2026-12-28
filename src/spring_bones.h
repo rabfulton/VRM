@@ -41,7 +41,10 @@ void spring_bones_init(GltfModel *model);
 /* Reset spring bones to rest pose */
 void spring_bones_reset(GltfModel *model);
 
-/* Update spring bone simulation (call each frame after animation) */
+/* Playback fades in air movement only for chains that opt into it. */
+void spring_bones_update_playback(GltfModel *model, float dt, bool playing);
+
+/* Static pose simulation, including settling after playback. */
 void spring_bones_update(GltfModel *model, float dt);
 
 /* Cleanup spring bone data */

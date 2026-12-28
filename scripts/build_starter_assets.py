@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the curated CC0 starter pack from pinned public source archives."""
+"""Assemble the starter pack from pinned CC0 archives and the local MIT avatar."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -52,6 +52,26 @@ def unpack_glb(data):
     size,kind=struct.unpack_from('<II',data,offset)
     if kind!=0x004e4942:raise ValueError('Missing binary chunk')
     return doc,data[offset+8:offset+8+size]
+
+
+def project_assets(store, provenance):
+    # The finished VRM is the source asset, including its rig, textures and licence.
+    model = 'models/vespa.vrm'
+    data = (ROOT/'assets/starter'/model).read_bytes()
+    digest = 'ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c'
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError('Source hash mismatch: Vespa')
+    provenance['Vespa'] = dict(path=model, sha256=digest, license='MIT', base='Anime')
+    store(model, data, 'Vespa')
+    store('VESPA-LICENSE.txt', (ROOT/'LICENSE').read_bytes(), 'Vespa')
+    camera = dict(dist=3, target=[0,.8,0], azimuth=3.14, polar=1.57)
+    catalog = dict(version=1, avatars=[
+        dict(name='VRoid · Sendagaya Shibu', model='models/anime.vrm', animations='animations/humanoid', rig='humanoid', camera=camera),
+        dict(name='Vespa', model=model, animations='animations/humanoid', rig='humanoid', camera=camera),
+        dict(name='Fox · Kenney', model='models/fox.glb', animations='animations/fox', rig='generic',
+             camera=dict(dist=3, target=[0,.55,0], azimuth=3.14, polar=1.45)),
+    ])
+    store('catalog.json', (json.dumps(catalog, indent=2)+'\n').encode(), 'vrm-overlay')
 
 
 def main():
@@ -127,9 +147,7 @@ def main():
         config(f'animations/fox/{clip}.cfg',clip in ('idle','walk','run','eat','dance'),clip=='idle','standing','standing',False)
     store('models/anime.vrm',archives['Anime'].read('AvatarSample_D.vrm'),'Anime',member='AvatarSample_D.vrm',changes='Unmodified source VRM; original metadata retained.')
     store('KENNEY-LICENSE.txt',archives['CubePets'].read('License.txt'),'CubePets')
-    catalog=dict(version=1,avatars=[dict(name='VRoid · Sendagaya Shibu',model='models/anime.vrm',animations='animations/humanoid',rig='humanoid',camera=dict(dist=3,target=[0,.8,0],azimuth=3.14,polar=1.57)),
-                                     dict(name='Fox · Kenney',model='models/fox.glb',animations='animations/fox',rig='generic',camera=dict(dist=3,target=[0,.55,0],azimuth=3.14,polar=1.45))])
-    store('catalog.json',(json.dumps(catalog,indent=2)+'\n').encode(),'vrm-overlay')
+    project_assets(store, provenance)
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'manifest.json').write_text(json.dumps(dict(version=1,sources=provenance,artifacts=artifacts),indent=2)+'\n')
     if args.output.resolve()!=(ROOT/'assets/starter').resolve():

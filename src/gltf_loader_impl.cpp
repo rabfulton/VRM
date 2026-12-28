@@ -1514,6 +1514,28 @@ extern "C" bool gltf_load_impl(GltfModel *model, const char *path) {
     }
   }
 
+  // Optional per-chain force for both VRM formats. Author it on the root
+  // node so a garment or accessory never inherits it from another chain.
+  for (int i = 0; i < model->spring_group_count; ++i) {
+    auto &group = model->spring_groups[i];
+    if (!group.bones || group.bone_count < 2) continue;
+    int root = group.bones[0];
+    if (root < 0 || (size_t)root >= gltf.nodes.size()) continue;
+    const auto &extras = gltf.nodes[root].extras;
+    if (!extras.IsObject() || !extras.Has("vrmOverlay")) continue;
+    const auto &meta = extras.Get("vrmOverlay");
+    if (!meta.IsObject() || !meta.Has("airResponse") ||
+        !meta.Get("airResponse").IsNumber()) continue;
+    double response = meta.Get("airResponse").GetNumberAsDouble();
+    if (response > 0 && response <= 1) group.air_response = (float)response;
+  }
+
+  model->palm_contacts = false;
+  if (gltf.extras.IsObject() && gltf.extras.Has("vrmOverlay")) {
+    const auto &meta = gltf.extras.Get("vrmOverlay");
+    model->palm_contacts = meta.IsObject() && meta.Has("palmContacts") &&
+        meta.Get("palmContacts").IsBool() && meta.Get("palmContacts").Get<bool>();
+  }
   model->loaded = true;
   model->anim_correction_mode = 3;
   model->anim_global_correction[0] = 0.0f;

@@ -44,10 +44,11 @@ For an existing clone, initialize dependencies with
 `git submodule update --init --recursive` before building. The retained submodule
 is ozz-animation; other runtime libraries are vendored under `deps/`.
 
-The [CC0 starter pack](assets/starter/README.md) includes an anime avatar, a fox,
-14 humanoid motions and seven fox animations. Open **Choose / import avatar…**
-in Studio for a thumbnail gallery, the included anime avatar and creator download
-pages. Import a downloaded VRM, GLB, glTF or ZIP; **My avatars** keeps local copies
+The [starter pack](assets/starter/README.md) includes Vespa (MIT), Sendagaya Shibu
+and a fox (CC0), 14 humanoid motions and seven fox animations. Open
+**Choose / import avatar…** in Studio to select Vespa or Sendagaya Shibu from
+Discover or visit creator download pages. Import a downloaded VRM, GLB, glTF or ZIP.
+**My avatars** keeps local copies
 between sessions and offers **Remove avatar…** for unwanted imports. Original
 downloads are preserved. See [avatar imports](docs/avatars.md). A fresh clone can run with
 `./domovushka --studio`; existing saved/local avatars are preserved.

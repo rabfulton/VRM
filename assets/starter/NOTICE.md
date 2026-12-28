@@ -1,8 +1,23 @@
 # Starter asset provenance
 
-These asset permissions are independent of the project's source-code licensing:
-the starter assets use CC0 1.0. The complete dedication is in [CC0-1.0.txt](CC0-1.0.txt). Credits are
-retained as a courtesy; no creator endorses this application.
+Vespa uses the project's MIT licence. The other two avatars and all starter
+motions use [CC0 1.0](CC0-1.0.txt). No creator endorsement is implied.
+
+## Vespa
+
+Copyright (c) 2026 Robert Fulton. The [MIT licence](VESPA-LICENSE.txt) covers
+`models/vespa.vrm` and its rendered portrait. Include the copyright and
+permission notice with copies or substantial portions. The file embeds the
+full notice under `asset.extras.licenseText` and links to the project licence
+through the VRM 0.x custom licence field.
+
+The rig, hands, adapted face and some textures originate from the CC0
+VRoid Project / pixiv Inc. sample described below. The original CC0 dedication
+remains in effect for that material. The outfit, boots, tights and hair
+ornament were generated with [Meshy](https://www.meshy.ai/) from a concept
+created with ImageGen, then fitted and weighted for this skeleton. The long
+hair, eyes, spring chains, contact shapes and speech morph adjustments were
+created for Vespa. The starter pack includes the finished model and portrait.
 
 ## Humanoid motions: Quaternius
 

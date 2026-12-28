@@ -61,15 +61,25 @@ def starter_avatars(*, writable=False):
 def featured_avatars():
     """Creator pages and original preview URLs, cached privately by the gallery."""
     rows = []
+    thumbnails = Path(__file__).parent / 'thumbnails'
+    project = 'https://github.com/rabfulton/VRM/blob/master/'
+    bundled = {
+        'anime.vrm': dict(id='starter-anime', author='VRoid / pixiv',
+                          thumbnail=(thumbnails / 'starter.png').as_uri(),
+                          description='Sendagaya Shibu · A ready-to-use anime companion with matching motions.',
+                          source_url='https://vroid.pixiv.help/hc/en-us/articles/4402614652569',
+                          license='CC0 · legacy AvatarSample_1 release', license_url=''),
+        'vespa.vrm': dict(id='starter-vespa', author='Robert Fulton',
+                          thumbnail=(thumbnails / 'vespa.png').as_uri(),
+                          description='A gothic companion with garnet eyes, flowing black hair and a lace dress.',
+                          source_url=project + 'assets/starter/NOTICE.md',
+                          license='MIT · includes a CC0 base by VRoid Project / pixiv',
+                          license_url=project + 'LICENSE'),
+    }
     for entry in starter_avatars():
-        if entry['rig'] != 'humanoid':
-            continue
-        thumbnail = Path(__file__).parent / 'thumbnails/starter.png'
-        rows.append(dict(entry, id='starter-anime', kind='bundled', badge='Included',
-                         author='VRoid / pixiv', thumbnail=thumbnail.as_uri(),
-                         description='Sendagaya Shibu · A ready-to-use anime companion with matching motions.',
-                         source_url='https://vroid.pixiv.help/hc/en-us/articles/4402614652569',
-                         license='CC0 · legacy AvatarSample_1 release', license_url='', instructions=''))
+        details = bundled.get(Path(entry['path']).name)
+        if details and entry['rig'] == 'humanoid':
+            rows.append(dict(entry, **details, kind='bundled', badge='Included', instructions=''))
     common = dict(kind='featured', path='', rig='humanoid', license_url='')
     rows.extend([
         dict(common, id='rian', name='Rian', author='RomanticSpica', badge='Free · VRM',

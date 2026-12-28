@@ -19,7 +19,7 @@ static int garment(const char *name) {
 static void advance(Animator *animator, GltfModel *model) {
     animator_update(animator,1.0f/120);
     gltf_update_transforms(model);
-    spring_bones_update(model,1.0f/120);
+    spring_bones_update_playback(model,1.0f/120,animator->playing);
     gltf_update_transforms(model);
 }
 

@@ -20,6 +20,12 @@
       "url": "https://opengameart.org/sites/default/files/avatarsample_d_0.zip",
       "sha256": "311a383b0b63b55102c82efa5ab2afec0dfcccc1cc6fa2db10fd5583981b3167",
       "license": "CC0-1.0"
+    },
+    "Vespa": {
+      "path": "models/vespa.vrm",
+      "sha256": "ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c",
+      "license": "MIT",
+      "base": "Anime"
     }
   },
   "artifacts": {
@@ -329,10 +335,20 @@
       "sha256": "73ac1d7002d33d6ec517fd1070ed99c0b58b58b7a41e92e42225cccab6a7c216",
       "bytes": 698
     },
+    "models/vespa.vrm": {
+      "source": "Vespa",
+      "sha256": "ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c",
+      "bytes": 20486080
+    },
+    "VESPA-LICENSE.txt": {
+      "source": "Vespa",
+      "sha256": "ddbc680f30b95181302516106cdde173a0d27188c9cab34122b3041cd44f8811",
+      "bytes": 1070
+    },
     "catalog.json": {
       "source": "vrm-overlay",
-      "sha256": "be353283d8240c84f55facf5b21e712d98125e47a6637adbbfcb006cef546af9",
-      "bytes": 670
+      "sha256": "f3cbb43f5b9e2b82a41de72d90c9e6a16c0812287a71698fb0ed8c9b87f87b2c",
+      "bytes": 972
     }
   }
 }
