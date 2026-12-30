@@ -7,7 +7,28 @@ An animated desktop companion for Linux/X11 and Wayland, with a Qt Quick control
 The C/C++ runtime renders VRM/glTF models, plays VRMA/GLB animations, simulates
 spring bones, and drives expressions and lip sync through JSON IPC.
 
-## Arch package
+## Install on Linux
+
+On [GitHub Releases](https://github.com/rabfulton/VRM/releases), choose the
+x86_64 package matching your distribution and download `SHA256SUMS` alongside
+it. From a directory containing just that release's downloads, run
+`sha256sum --check --ignore-missing SHA256SUMS`, then use the matching command.
+
+| Distribution | Install |
+| --- | --- |
+| Arch Linux | `sudo pacman -U ./domovushka-*-x86_64.pkg.tar.zst` |
+| Debian 13 | `sudo apt install ./domovushka_*+debian13_amd64.deb` |
+| Ubuntu 26.04 | `sudo apt install ./domovushka_*+ubuntu26.04_amd64.deb` |
+| Fedora 44 or 45 | `sudo dnf install ./domovushka-*.fc$(rpm -E %fedora).x86_64.rpm` |
+
+Run `domovushka` from the terminal or application menu. The first launch opens
+Studio with Vespa. On later launches, right-click the avatar and choose **Studio**
+to reopen the controls. Speech downloads and chat setup are optional.
+
+If a release has no package for your system, follow the source instructions below.
+See [packaging](docs/packaging.md) for manual builds and release checks.
+
+### Arch development package
 
 To build a test package from this checkout, including uncommitted changes:
 
@@ -50,12 +71,12 @@ and a fox (CC0), 14 humanoid motions and seven fox animations. Open
 Discover or visit creator download pages. Import a downloaded VRM, GLB, glTF or ZIP.
 **My avatars** keeps local copies
 between sessions and offers **Remove avatar…** for unwanted imports. Original
-downloads are preserved. See [avatar imports](docs/avatars.md). A fresh clone can run with
-`./domovushka --studio`; existing saved/local avatars are preserved.
+downloads are preserved. See [avatar imports](docs/avatars.md). On first launch,
+`./domovushka` opens Studio with Vespa. Existing saved and local avatars are preserved.
 Additional user avatars, animations, speech downloads and local settings stay
 ignored by Git. See [asset setup](animation/README.md).
 The `domovushka` launcher uses this checkout's `.venv` when present, otherwise
-the current Python interpreter. Run `./domovushka` for just the companion, or
+the current Python interpreter. On later launches, run `./domovushka` for just the companion, or
 `./domovushka --studio` to open the controls. All existing command-line options
 are supported, and `control.py` remains a compatibility entry point. Saved
 preferences, imported avatars and keyring credentials are retained.
@@ -101,8 +122,7 @@ enables blinking, plays a configured startup once, then moves to an idle.
 Use **⋯** beside an animation to edit looping, startup, idle, pose and floor-contact properties in its
 `.cfg` file; see [animation properties](docs/animation-properties.md).
 
-The companion starts with Studio hidden. Right-click for the avatar-coloured
-gem menu: **Talk to me**, **Studio**, **Always on top**, **Move**, **Colours**
+Right-click the avatar to open the gem menu with **Talk to me**, **Studio**, **Always on top**, **Move**, **Colours**
 and **Quit**. Both desktop backends use the same menu.
 The **Move** submenu offers **Walk left**, **Walk right**, **Stop walking** and
 **Hide avatar**. Walking uses the included humanoid gait and returns to standing
@@ -146,8 +166,7 @@ speak sentence by sentence as they stream; see the [chat guide](docs/chat.md).
 The Speech tab remains a whole-WAV voice preview.
 
 Physics uses skeleton proxies rather than full cloth mesh contact. Foot planting
-currently assumes a flat floor. Arch packages are ready for installation testing;
-optional user-authored agent skills, desktop guidance, window interaction, microphone input
+currently assumes a flat floor. Optional user-authored agent skills, desktop guidance, window interaction, microphone input
 and system-audio reactions remain planned work. Maintained desktop targets are
 Hyprland and Xorg; other compositor integrations are welcome as contributed PRs.
 See the [roadmap](docs/roadmap.md) and [packaging guide](docs/packaging.md).
@@ -156,8 +175,7 @@ See the [roadmap](docs/roadmap.md) and [packaging guide](docs/packaging.md).
 
 Advanced users can use an external agent’s own chat, tools and skills while the
 avatar presents its responses. Select **Speech → Conversation → External agent (MCP)** in
-Studio, or launch with `domovushka --external-agent --studio`. Install the optional
-`python-mcp` package on Arch (or `requirements-mcp.txt` in a checkout environment),
+Studio, or launch with `domovushka --external-agent --studio`. Install the [optional MCP SDK](docs/mcp.md#start-and-connect) (`>=1.26,<2`),
 then configure your agent to run `domovushka-mcp` as a stdio server. The built-in
 chat remains the basic standalone option. `avatar_say` speaks with one call and
 waits for playback; nine everyday tools cover speech, walking, visibility, power,

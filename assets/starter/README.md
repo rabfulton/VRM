@@ -12,7 +12,7 @@ the launch command below; it is not featured in Discover.
 ./domovushka --studio --model assets/starter/models/fox.glb
 ```
 
-A fresh clone uses Sendagaya Shibu when no saved/local avatar exists. An explicit
+A fresh clone opens Studio with Vespa when no saved/local avatar exists. An explicit
 `--animation-dir` is respected at initial launch. Manually choosing a starter avatar
 in Studio selects that avatar's library. Library checkboxes enable/disable automatic
 use; clicking any name previews one pass, even when unchecked. LLM access is a separate **Available to LLM** property

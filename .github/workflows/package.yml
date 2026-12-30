@@ -1,0 +1,78 @@
+name: Package
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: arch, image: 'archlinux:base-devel'}
+          - {target: debian13, image: 'debian:13'}
+          - {target: ubuntu26.04, image: 'ubuntu:26.04'}
+          - {target: fedora44, image: 'fedora:44'}
+          - {target: fedora45, image: 'fedora:45'}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build packages from the checked-out commit
+        env:
+          TAG: ${{ github.event.release.tag_name || '' }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          mkdir dist
+          VERSION=$(python3 packaging/ci/source.py "$RUNNER_TEMP/domovushka.tar.gz" "$TAG")
+          docker run --rm --volume "$RUNNER_TEMP/domovushka.tar.gz:/source.tar.gz:ro" \
+            --volume "$PWD/packaging/ci:/ci:ro" --volume "$PWD/dist:/dist" \
+            "$IMAGE" bash /ci/build.sh "$VERSION"
+      - name: Install in a fresh container and check the installed launchers
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --volume "$PWD/dist:/dist:ro" --volume "$PWD/packaging/ci:/ci:ro" \
+            "$IMAGE" bash /ci/check.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: domovushka-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [ci, package]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: domovushka-release-${{ github.event.release.id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: domovushka-*
+          path: dist
+          merge-multiple: true
+      - name: Attach tested packages and SHA-256 checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          files=( *.deb *.rpm *.pkg.tar.zst )
+          test "${#files[@]}" -eq 5
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release upload "$TAG" "${files[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

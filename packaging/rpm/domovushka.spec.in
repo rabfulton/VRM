@@ -1,0 +1,48 @@
+Name:           domovushka
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Animated desktop companion with a Qt Quick studio
+License:        MIT AND MIT-0 AND CC0-1.0 AND Zlib AND BSL-1.0 AND HPND-sell-variant
+URL:            https://github.com/rabfulton/VRM
+Source0:        domovushka.tar.gz
+ExclusiveArch:  x86_64
+
+BuildRequires:  gcc-c++ make cmake pkgconf-pkg-config desktop-file-utils
+BuildRequires:  libepoxy-devel glfw-devel libX11-devel libXext-devel libXrandr-devel
+BuildRequires:  wayland-devel wayland-protocols-devel libglvnd-devel cairo-devel
+BuildRequires:  python3-devel python3-pyside6 python3-keyring dejavu-sans-fonts
+Requires:       python3-pyside6 >= 6.7
+Requires:       python3-keyring >= 25
+Requires:       qt6-qtwayland alsa-lib pulseaudio-libs
+Requires:       libXcursor libXi libXinerama libXrandr
+Suggests:       vulkan-loader
+
+%description
+Render desktop avatars on X11 and Wayland with animation, expressions,
+local speech and optional API chat. Starter avatars and motions are included.
+
+%prep
+%setup -q -n domovushka
+
+%build
+%set_build_flags
+make -j2
+
+%install
+%set_build_flags
+make install PREFIX=%{_prefix} DESTDIR=%{buildroot}
+
+%check
+desktop-file-validate packaging/domovushka.desktop
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=basic QT_QUICK_BACKEND=software make test
+
+%files
+%{_bindir}/domovushka
+%{_bindir}/domovushka-mcp
+%{_bindir}/vrm-overlay
+%{python3_sitelib}/vrm_overlay
+%{_datadir}/applications/domovushka.desktop
+%{_datadir}/pixmaps/domovushka.png
+%{_datadir}/domovushka
+%{_docdir}/domovushka
+%{_licensedir}/domovushka

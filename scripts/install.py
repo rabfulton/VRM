@@ -50,7 +50,13 @@ def main():
         destination.write_text(text)
         destination.chmod(mode)
 
-    purelib = Path(sysconfig.get_path('purelib', vars={'base': str(prefix), 'platbase': str(prefix)}))
+    # System packages must bypass the interpreter's local/venv install scheme.
+    if prefix == Path('/usr') and 'deb_system' in sysconfig.get_scheme_names():
+        purelib = prefix / 'lib/python3/dist-packages'
+    elif prefix == Path('/usr'):
+        purelib = prefix / f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages'
+    else:
+        purelib = Path(sysconfig.get_path('purelib', vars={'base': str(prefix), 'platbase': str(prefix)}))
     module = purelib / 'vrm_overlay'
     data = prefix / 'share/domovushka'
     copy(ROOT / 'vrm-overlay', prefix / 'bin/vrm-overlay', 0o755)
@@ -79,6 +85,12 @@ def main():
     for source in (ROOT / 'docs').glob('*.md'):
         copy(source, prefix / 'share/doc/domovushka/docs' / source.name)
     copy(ROOT / 'README.md', prefix / 'share/doc/domovushka/README.md')
+    for name in ('screenshots/screenshot.png', 'animation/README.md',
+                 'examples/wayland_overlay/README.md', 'scripts/build_starter_assets.py'):
+        copy(ROOT / name, prefix / 'share/doc/domovushka' / name)
+    for source in starter.iterdir():
+        if source.is_file():
+            copy(source, prefix / 'share/doc/domovushka/assets/starter' / source.name)
     copy(ROOT / 'packaging/domovushka.desktop', prefix / 'share/applications/domovushka.desktop')
     copy(ROOT / 'vrm_overlay/thumbnails/starter.png', prefix / 'share/pixmaps/domovushka.png')
     copy(ROOT / 'LICENSE', prefix / 'share/doc/domovushka/LICENSE')

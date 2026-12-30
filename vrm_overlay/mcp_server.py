@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from importlib.metadata import PackageNotFoundError, version
 import json
 import sys
 from contextlib import suppress
@@ -33,6 +34,15 @@ RESOURCES = {
     'avatar://prompt': ('Configured avatar system prompt', 'avatar_prompt'),
     'avatar://session': ('This agent session’s presentations and motions', '_avatar_session'),
 }
+
+
+def supported_sdk():
+    """The optional stdio adapter uses the SDK 1.x low-level server API."""
+    try:
+        major, minor, *_ = version('mcp').split('.')
+        return major == '1' and int(minor) >= 26
+    except (PackageNotFoundError, ValueError):
+        return False
 
 
 async def serve(path, *, advanced_tools=False):
@@ -134,10 +144,12 @@ def main():
     parser.add_argument('--companion-socket', help='Private companion presentation socket; never the renderer socket')
     parser.add_argument('--advanced-tools', action='store_true', help='Also advertise the compatible queued/status/gesture tools (default: nine everyday tools)')
     args = parser.parse_args()
+    if not supported_sdk():
+        parser.exit(1, 'Install the optional MCP SDK (mcp>=1.26,<2). See docs/mcp.md for setup.\n')
     try:
-        import mcp.server  # Verify the optional SDK and its dependencies before serving.
+        import mcp.server
     except ImportError:
-        parser.exit(1, 'Install the optional MCP dependencies: python-mcp on Arch, or requirements-mcp.txt in your environment.\n')
+        parser.exit(1, 'The optional MCP SDK could not load. Check its dependencies in docs/mcp.md.\n')
     try:
         asyncio.run(serve(args.companion_socket, advanced_tools=args.advanced_tools))
     except KeyboardInterrupt:

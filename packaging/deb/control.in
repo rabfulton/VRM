@@ -1,0 +1,18 @@
+Package: domovushka
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Robert Fulton <rabfulton@users.noreply.github.com>
+Section: x11
+Priority: optional
+Homepage: https://github.com/rabfulton/VRM
+Depends: @SHLIBS@,
+ libxcursor1, libxi6, libxinerama1, libxrandr2, libasound2t64, libpulse0,
+ python3 (>= 3.10), python3-keyring (>= 25), python3-pyside6.qtquick (>= 6.7),
+ python3-pyside6.qtquickcontrols2, qt6-qpa-plugins, qt6-wayland,
+ qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript,
+ qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs,
+ qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window
+Suggests: libvulkan1
+Description: Animated desktop companion with a Qt Quick studio
+ Render desktop avatars on X11 and Wayland with animation, expressions,
+ local speech and optional API chat. Starter avatars and motions are included.

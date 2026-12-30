@@ -1057,15 +1057,45 @@ class QtControllerTests(unittest.TestCase):
         self.assertFalse(self.bridge.lastError)
         self.assertFalse(self.bridge.studioVisible)
 
-    def test_explicit_quit_exits_real_gui_event_loop_and_runs_cleanup(self):
+    @patch('vrm_overlay.qt_controller.development_file', return_value=None)
+    def test_first_launch_opens_studio_with_vespa_and_respects_saved_choices(self, _development_file):
+        root = Path(self.directory.name)
+        settings = QSettings(str(root / 'fresh.ini'), QSettings.IniFormat)
+
+        def launch(**options):
+            controller = Controller(self.bridge.socketPath, settings=settings, avatar_dir=root / 'avatars', **options)
+            self.addCleanup(controller.shutdown)
+            return controller
+
+        fresh = launch()
+        self.assertTrue(fresh.studioVisible)
+        self.assertEqual(Path(fresh.modelPath), ROOT / 'assets/starter/models/vespa.vrm')
+        self.assertEqual(Path(fresh.animationFolder).name, 'humanoid')
+        saved = str(root / 'custom.vrm')
+        settings.setValue('model', saved)
+        returning = launch()
+        self.assertFalse(returning.studioVisible)
+        self.assertEqual(returning.modelPath, saved)
+        explicit = launch(show_studio=True, model=fresh.modelPath)
+        self.assertTrue(explicit.studioVisible)
+        self.assertEqual(explicit.modelPath, fresh.modelPath)
+
+    def test_explicit_quit_and_ctrl_c_exit_real_gui_event_loop_and_run_cleanup(self):
         # Observing quitRequested alone misses QGuiApplication.quit() being
         # vetoed by the QML window's hide-on-close handler. Use the production
         # launcher in a child so a stuck real event loop cannot hang the suite.
         script = '''
+import signal
 import sys
 from vrm_overlay.qt_controller import Controller
 from vrm_overlay import gui
-Controller.connectRuntime = lambda self: self.quitApplication()
+interrupt = sys.argv.pop(1) == 'interrupt'
+def ready(self):
+    if interrupt:
+        signal.raise_signal(signal.SIGINT)
+    else:
+        self.quitApplication()
+Controller.connectRuntime = ready
 original_shutdown = Controller.shutdown
 def shutdown(self):
     original_shutdown(self)
@@ -1074,14 +1104,17 @@ Controller.shutdown = shutdown
 sys.argv = ["control.py"] + sys.argv[1:]
 raise SystemExit(gui.main())
 '''
-        for flags in ([], ["--studio"]):
-            with self.subTest(flags=flags):
+        for action, flags in [('quit', ['--attach']), ('quit', ['--studio']), ('interrupt', [])]:
+            with self.subTest(action=action, flags=flags):
                 root=Path(self.directory.name)
-                result = subprocess.run([sys.executable,"-c",script,*flags,'--companion-socket',str(root/'quit-companion.sock')],cwd=ROOT,
+                result = subprocess.run([sys.executable,"-c",script,action,*flags,'--companion-socket',str(root/'quit-companion.sock')],cwd=ROOT,
                     env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software",
                              XDG_CONFIG_HOME=str(root/'child-config'),XDG_DATA_HOME=str(root/'child-data'),XDG_CACHE_HOME=str(root/'child-cache')),
                     capture_output=True,text=True,timeout=10)
-                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertEqual(result.returncode,130 if action == 'interrupt' else 0,result.stderr)
+                self.assertNotIn('KeyboardInterrupt', result.stderr)
+                self.assertNotIn('Binding loop detected', result.stderr)
+                self.assertFalse((root / 'quit-companion.sock').exists())
                 self.assertIn("Studio cleanup completed",result.stdout)
 
     def test_next_previous_buttons_and_blink_switch(self):

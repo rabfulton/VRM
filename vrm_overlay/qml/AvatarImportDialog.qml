@@ -55,10 +55,15 @@ Dialog {
         width: Math.min(460,parent.width-40)
         modal: true
         title: "Remove imported avatar?"
-        contentItem: Label {
-            text: "Remove “" + dialog.removeName + "” from My avatars and delete its imported files?\n\nYour original file is kept. An active avatar will be replaced by the bundled avatar when available."
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+        contentItem: Item {
+            implicitHeight: removalMessage.implicitHeight
+            Label {
+                id: removalMessage
+                width: removeConfirm.availableWidth
+                text: "Remove “" + dialog.removeName + "” from My avatars and delete its imported files?\n\nYour original file is kept. An active avatar will be replaced by the bundled avatar when available."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
         }
         footer: DialogButtonBox {
             Button { objectName: "cancelRemoveAvatarButton"; text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; focus: true }

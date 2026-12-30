@@ -6,9 +6,20 @@ Studio configures the avatar, voice, personality and animation permissions.
 
 ## Start and connect
 
-On Arch install the optional `python-mcp` dependency (SDK 1.x, at least 1.26).
-For a checkout install `requirements-mcp.txt` in your Python environment alongside
-the GUI dependencies. The normal companion does not need the SDK.
+The adapter uses MCP SDK 1.x, starting at 1.26. For a checkout, install
+`requirements-mcp.txt` alongside the GUI dependencies. With a packaged app,
+use the distribution's `python-mcp` if it meets that version range. If your
+distribution ships SDK 2.x or has no SDK, use a separate environment with
+access to the system-installed companion module.
+
+```sh
+python3 -m venv --system-site-packages "$HOME/.local/share/domovushka/mcp-env"
+"$HOME/.local/share/domovushka/mcp-env/bin/python" -m pip install 'mcp>=1.26,<2'
+```
+
+In that case, set the agent's command to the absolute path of that environment's
+`bin/python` and its arguments to `["-m", "vrm_overlay.mcp_server"]`. The normal
+companion does not need the SDK.
 
 ```sh
 # Installed application:

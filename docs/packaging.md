@@ -1,11 +1,65 @@
-# Arch packaging and installation
+# Linux packaging and installation
+
+## GitHub Actions
+
+**CI** runs on pull requests and pushes to `master`. It builds both window
+backends in Debian 13, installs the optional SDK in a temporary environment,
+runs `make test`, validates the desktop entry and launches a staged installation
+twice on Xvfb with software OpenGL. The check covers first-run Studio visibility,
+Vespa rendering, user settings, animation edits and clean shutdown.
+
+**Package** runs on manual dispatch and publication of a GitHub release or
+prerelease. It runs CI and five x86_64 builds in parallel. Each build uses the
+checked-out commit plus its pinned ozz submodule. Each package is installed
+in a separate clean container to check the launchers, QML, shared libraries
+and bundled models. Builds use the existing starter files. Speech models and
+credentials are never required.
+
+| Container | Package | Python modules under `/usr/lib/` |
+| --- | --- | --- |
+| Arch Linux | `.pkg.tar.zst` | `pythonX.Y/site-packages` |
+| Debian 13, Ubuntu 26.04 | Separate `.deb` files | `python3/dist-packages` |
+| Fedora 44, Fedora 45 | Separate `.rpm` files | `pythonX.Y/site-packages` |
+
+### Release checklist
+
+1. Push the workflows to the default branch. In **Actions → Package → Run
+   workflow**, choose the revision to test. Download the per-distribution
+   artifacts from that run. Manual builds use `0.0.0+git<short-hash>` and never
+   publish a release.
+2. Check the downloaded packages on Xorg and Hyprland, including upgrades from
+   a profile with saved settings. See [acceptance](#acceptance).
+3. Publish a GitHub release pointing at the tested commit. Use tags such as
+   `v0.1.0` or `v0.1.0-rc.1`. Supported preview suffixes are `-alpha.N`,
+   `-beta.N` and `-rc.N`. The workflow converts previews to versions that sort
+   before the final release on each distribution.
+4. Check the release for all five packages and `SHA256SUMS`. Only the final
+   job has write permission, and it waits for CI and every package check.
+   Rerunning the release job replaces matching assets. No AUR credentials or
+   custom GitHub tokens are required.
+
+The AUR package remains `domovushka-git` and tracks the Git branch. The Arch
+release package is `domovushka`. They conflict because both install the same
+files. For an AUR update, build the recipe once against the pushed sources,
+then regenerate metadata and review the pair in `packaging/arch/`.
+
+```sh
+cd packaging/arch
+makepkg --cleanbuild --syncdeps
+makepkg --printsrcinfo > .SRCINFO
+namcap PKGBUILD domovushka-git-r*.pkg.tar.zst
+```
+
+Publish only `PKGBUILD` and `.SRCINFO` to the AUR, separately from GitHub Actions.
+
+## Arch development build
 
 The [PKGBUILD](../packaging/arch/PKGBUILD) builds `domovushka-git` for x86_64 Arch
 derivatives, including both renderer backends, Studio and the starter pack.
 Hyprland and Xorg are the maintained desktop targets. The project is MIT licensed;
 bundled components retain their own notices.
 
-## Build a package for another machine
+### Build a package for another machine
 
 From a checkout with ozz sources initialized, build the current working tree:
 
@@ -38,13 +92,13 @@ makepkg --cleanbuild --syncdeps
 
 The working-tree helper is useful before committing or pushing changes. It marks
 its package version `.local`. The Git recipe generates a revision/hash version;
-there is no tagged stable package yet. Review the recipe and `.SRCINFO` before
-publishing to AUR. GitHub Actions package builds are planned for later; packaging
-currently runs locally.
+release builds use the tag instead. Review the recipe and `.SRCINFO` before
+publishing to AUR. The GitHub Actions build substitutes the release archive
+and version so it cannot follow later changes on the default branch.
 
 ## Package and installation layout
 
-The package uses Arch's system Python, PySide6 and keyring. The reusable Python
+The packages use the distribution’s system Python, PySide6 and keyring. The reusable Python
 client remains importable without loading Qt. Checkout launches retain `.venv`
 support; the installed launcher uses the system interpreter.
 
@@ -53,12 +107,12 @@ Installed layout with `/usr` as the package prefix:
 | Content | Destination |
 | --- | --- |
 | Launcher and renderer | `/usr/bin/domovushka`, `/usr/bin/vrm-overlay` |
-| Optional MCP stdio adapter launcher | `/usr/bin/domovushka-mcp` (requires optional `python-mcp`) |
-| Python module, QML and thumbnail resources | Python's versioned `site-packages/vrm_overlay/` |
+| Optional MCP stdio adapter launcher | `/usr/bin/domovushka-mcp` (requires [MCP SDK 1.x](mcp.md#start-and-connect)) |
+| Python module, QML and thumbnail resources | `vrm_overlay/` under the distribution's Python module directory |
 | Read-only starter pack, catalogues and provenance | `/usr/share/domovushka/assets/starter/` |
 | Desktop entry | `/usr/share/applications/domovushka.desktop` |
 | Desktop icon | `/usr/share/pixmaps/domovushka.png` (bundled CC0 thumbnail) |
-| Project and bundled component licence notices | `/usr/share/licenses/domovushka-git/` in the Arch package; `/usr/share/licenses/domovushka/` for manual installs |
+| Project and bundled component licence notices | `/usr/share/licenses/domovushka-git/` for the AUR package, `/usr/share/licenses/domovushka/` for release packages and manual installs |
 | Guides | `/usr/share/doc/domovushka/` |
 
 `make install PREFIX=/usr DESTDIR=/path/to/stage` stages installation without

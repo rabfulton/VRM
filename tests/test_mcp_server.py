@@ -7,13 +7,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from vrm_overlay.mcp_server import supported_sdk
 
 try:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     import test_presentation as fixtures
     HAS_QT = fixtures.HAS_QT
-    HAS_SDK = True
+    HAS_SDK = supported_sdk()
 except ImportError:
     HAS_SDK = False
     HAS_QT = False
@@ -172,6 +175,11 @@ class McpProtocolTests(fixtures.PresentationFixture if HAS_SDK and HAS_QT else u
 
 
 class McpLauncherTests(unittest.TestCase):
+    def test_sdk_range_matches_optional_requirements(self):
+        for installed, supported in [('1.25.0', False), ('1.26.0', True), ('2.3.0', False)]:
+            with patch('vrm_overlay.mcp_server.version', return_value=installed):
+                self.assertEqual(supported_sdk(), supported)
+
     def test_help_is_available_without_importing_the_optional_sdk(self):
         result = subprocess.run([sys.executable, '-m', 'vrm_overlay.mcp_server', '--help'],
                                 cwd=ROOT, capture_output=True, text=True, timeout=10)

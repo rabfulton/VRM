@@ -90,12 +90,16 @@ class Controller(QObject):
         self._status = "Disconnected"
         self._error = ""
         self._logs = deque(maxlen=200)
-        self._starter_avatars=starter_avatars(writable=True)
-        default_model=development_file('test.vrm')
-        if (default_model is None or not default_model.is_file()) and self._starter_avatars:default_model=Path(self._starter_avatars[0]['path'])
+        self._starter_avatars = starter_avatars(writable=True)
+        # The gallery order is independent of the first-run avatar.
+        starter = next((entry for entry in self._starter_avatars if Path(entry['path']).name == 'vespa.vrm'),
+                       self._starter_avatars[0] if self._starter_avatars else None)
+        default_model = development_file('test.vrm')
+        if starter and (default_model is None or not default_model.is_file()):
+            default_model = Path(starter['path'])
         default_folder = development_file('animation')
         if default_folder is None:
-            default_folder = Path(self._starter_avatars[0]['animations']) if self._starter_avatars else Path.home()
+            default_folder = Path(starter['animations']) if starter else Path.home()
         if default_model is None:
             default_model = Path.home() / 'avatar.vrm'
         self._model = str(local_path(model or self._settings.value("model", str(default_model))))
@@ -121,7 +125,8 @@ class Controller(QObject):
         self._studio_request_seq = None
         self._visibility_request_seq = None
         self._overlay_menu_input = None
-        self._studio_visible = show_studio
+        # _start_avatar saves the selection, including the initial default.
+        self._studio_visible = show_studio or (not attach and not self._settings.contains('model'))
         self._quitting = False
         self._closing = False
         self._deadline = 0

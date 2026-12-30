@@ -1,10 +1,10 @@
 """A staged system installation launches without access to the source checkout."""
 import importlib.util
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import unittest
 
@@ -21,10 +21,15 @@ class InstallationTests(unittest.TestCase):
             install = subprocess.run([sys.executable, str(ROOT / 'scripts/install.py'), '--prefix', '/usr',
                                       '--destdir', str(stage)], capture_output=True, text=True)
             self.assertEqual(install.returncode, 0, install.stderr)
-            purelib = Path(sysconfig.get_path('purelib', vars={'base': '/usr', 'platbase': '/usr'}))
-            module = stage / purelib.relative_to('/')
+            installed, = (stage / 'usr/lib').glob('python*/*-packages/vrm_overlay')
+            module = installed.parent
             data = stage / 'usr/share/domovushka'
             renderer = stage / 'usr/bin/vrm-overlay'
+            docs = stage / 'usr/share/doc/domovushka'
+            for page in docs.rglob('*.md'):
+                for link in re.findall(r'\]\(([^)\s]+)\)', page.read_text()):
+                    if not link.startswith(('#', 'http:', 'https:', 'mailto:')):
+                        self.assertTrue((page.parent / link.split('#')[0]).exists(), f'{page.name}: {link}')
             env = dict(os.environ, PYTHONPATH=str(module), VRM_DATA_DIR=str(data), VRM_RENDERER=str(renderer),
                        HOME=str(work), XDG_CONFIG_HOME=str(work / 'config'), XDG_DATA_HOME=str(work / 'data'),
                        XDG_CACHE_HOME=str(work / 'cache'), QT_QPA_PLATFORM='offscreen',

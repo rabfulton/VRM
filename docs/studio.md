@@ -30,11 +30,13 @@ python3 -m pip install -r requirements-gui.txt
 
 Studio connects to the default socket, starting a renderer if none is listening.
 The versioned [starter pack](../assets/starter/README.md) provides three
-avatars and matching libraries. The legacy local `test.vrm` is still preferred
-when present. A fresh installation defaults to Sendagaya Shibu.
+avatars and matching libraries. On first launch, Studio opens with Vespa.
+An explicit `--model`, a saved selection or a checkout's local `test.vrm` takes
+precedence over the bundled default, in that order.
 A new renderer loads the selected model, plays a configured startup once,
-then transitions to an idle and enables blinking. Studio starts hidden; pass
-`--studio` to show it immediately. Missing assets/errors open it automatically.
+then transitions to an idle and enables blinking. Once an avatar has been saved,
+Studio starts hidden. Pass `--studio` to show it immediately. Missing assets
+or errors open it automatically.
 Closing Studio or chat hides that window while the controller keeps running.
 Right-click the avatar for the [radial gem menu](gem-menu.md): **Talk to me**, **Studio**, **Move**, **Colours**, **Always on top**,
 or choose **Quit** to stop
@@ -42,7 +44,8 @@ the companion and controller. The overlay sets X11 utility/skip-taskbar/skip-pag
 hints; the window manager controls their presentation. `--attach` never starts a
 renderer; explicit **Quit** still shuts down the attached companion. For advanced
 controller handoff, **Log → Disconnect controller** releases Studio's connection
-and leaves the renderer running. **Reconnect** appears in the footer while
+and leaves the renderer running. Ctrl+C in the launch terminal exits the
+controller and stops a renderer it started. **Reconnect** appears in the footer while
 disconnected. Connection/activity status is right-aligned in the footer, with FPS
 centred independently. Rendering is capped at 60 FPS; the readout averages actual
 presented frames over roughly half a second.

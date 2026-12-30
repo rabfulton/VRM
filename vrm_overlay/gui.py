@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+import signal
 import sys
 
 
@@ -19,7 +21,7 @@ def main():
     parser.add_argument("--attach", action="store_true", help="Connect only; leave the existing renderer running on exit")
     parser.add_argument("--model", help="Avatar to load when starting a new renderer")
     parser.add_argument("--animation-dir", help="Folder of VRMA/GLB animation files")
-    parser.add_argument("--studio", action="store_true", help="Open Studio at launch (otherwise start with just the companion)")
+    parser.add_argument("--studio", action="store_true", help="Open Studio at launch (automatic on first run)")
     parser.add_argument("--check", action="store_true", help="Load QML and exit without connecting or starting a renderer")
     visibility = parser.add_mutually_exclusive_group()
     visibility.add_argument('--hide-avatar', action='store_true', help='Ask the running companion to hide')
@@ -38,14 +40,11 @@ def main():
             client.close()
         return 0
     try:
-        from PySide6.QtCore import QTimer, QUrl
+        from PySide6.QtCore import QSocketNotifier
         from PySide6.QtGui import QGuiApplication, QIcon
-        from PySide6.QtQml import QQmlApplicationEngine
         from PySide6.QtQuickControls2 import QQuickStyle
     except ImportError:
         parser.exit(1, "Install PySide6 (Arch: pyside6), or install requirements-gui.txt in your checkout environment.\n")
-    from .qt_controller import Controller
-
     QQuickStyle.setStyle("Fusion")
     app = QGuiApplication([sys.argv[0]])
     # These storage identifiers retain existing QSettings, imported avatars and
@@ -56,10 +55,39 @@ def main():
     app.setDesktopFileName('domovushka')
     app.setWindowIcon(QIcon(str(Path(__file__).parent / 'thumbnails/starter.png')))
     app.setQuitOnLastWindowClosed(False)
+
+    # Wake even an idle Qt loop without raising KeyboardInterrupt in a QML callback.
+    reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    notifier = QSocketNotifier(reader, QSocketNotifier.Type.Read)
+
+    def interrupted():
+        if signal.SIGINT in os.read(reader, 4096):
+            app.exit(128 + signal.SIGINT)
+
+    notifier.activated.connect(interrupted)
+    previous_fd = signal.set_wakeup_fd(writer)
+    previous_handler = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        return _run(app, args, parser)
+    finally:
+        signal.signal(signal.SIGINT, previous_handler)
+        signal.set_wakeup_fd(previous_fd)
+        notifier.setEnabled(False)
+        os.close(reader)
+        os.close(writer)
+
+
+def _run(app, args, parser):
+    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtQml import QQmlApplicationEngine
+    from .qt_controller import Controller
+
     bridge = Controller(args.socket, attach=args.attach, model=args.model, animation_dir=args.animation_dir,
                         show_studio=args.studio, window_backend=args.window_backend, renderer_settings=args.settings,
                         external_agent=args.external_agent)
     companion = None
+    if args.check and not args.studio:
+        bridge.hideStudio()
     if not args.check:
         from .companion import companion_socket_path
         from .qt_companion import CompanionServer

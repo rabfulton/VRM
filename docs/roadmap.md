@@ -31,12 +31,13 @@ These features still need visual review across varied avatars. Clear skeleton
 proxies do not guarantee clear clothing meshes, and flat-floor IK does not provide
 desktop contact planning. See [motion limits](motion.md) and [foot planting](foot-planting.md).
 
-## 1. Arch installation and filesystem layout
+## 1. Linux packages and installation
 
 The install layout, XDG renderer paths and `domovushka-git` PKGBUILD now support
 local package testing. See [packaging](packaging.md) for building from a working
 tree and installing on other machines. Complete fresh-install feedback and AUR
-review next. A tagged release can later support a stable `domovushka` package.
+review next. GitHub Actions builds versioned `domovushka` packages for Arch,
+Debian, Ubuntu and Fedora. Verify the first manual run before publishing a preview.
 
 Program resources are installed read-only; starter animations get user-owned
 working copies for editable sidecars. Existing Qt storage and keyring identities
@@ -44,9 +45,9 @@ are retained. Renderer preferences and sockets use user config/runtime directori
 with explicit overrides and legacy checkout settings migration.
 
 Staged installation and distribution build flags are supported. Speech models and
-optional future skills must remain optional downloads. Add **GitHub Actions builds
-of Arch packages** later, reusing the checked-in PKGBUILD and checks; no hosted
-package build workflow is configured yet.
+optional future skills must remain optional downloads. The release workflow
+reuses the Arch recipe's build, check and package functions. Upload the
+`domovushka-git` recipe to the AUR separately.
 
 Validate in a clean Arch build environment, inspect the package with namcap, and
 launch from an unrelated directory with read-only installed resources and fresh

@@ -14,10 +14,12 @@ def main():
     parser.add_argument('--backend', choices=('x11', 'wayland'), default='x11')
     args = parser.parse_args()
     prefix = args.prefix.resolve()
-    modules = list(prefix.glob(f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages'))
-    if not modules or not (modules[0] / 'vrm_overlay').is_dir():
+    candidates = (prefix / f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages',
+                  prefix / 'lib/python3/dist-packages')
+    modules = next((path for path in candidates if (path / 'vrm_overlay').is_dir()), None)
+    if not modules:
         parser.error('No domovushka Python module for this interpreter under the supplied prefix')
-    sys.path.insert(0, str(modules[0]))
+    sys.path.insert(0, str(modules))
     os.environ.update(QT_QPA_PLATFORM='offscreen', QT_QPA_PLATFORMTHEME='basic', QT_QUICK_BACKEND='software',
                       VRM_DATA_DIR=str(prefix / 'share/domovushka'), VRM_RENDERER=str(prefix / 'bin/vrm-overlay'))
     os.environ.pop('VRM_SETTINGS_PATH', None)
@@ -50,7 +52,7 @@ def main():
             bridge = Controller(window_backend=args.backend)
             engine = QQmlApplicationEngine()
             engine.rootContext().setContextProperty('bridge', bridge)
-            engine.load(QUrl.fromLocalFile(str(modules[0] / 'vrm_overlay/qml/Main.qml')))
+            engine.load(QUrl.fromLocalFile(str(modules / 'vrm_overlay/qml/Main.qml')))
             assert engine.rootObjects(), 'Installed QML did not load'
 
             def wait(predicate, timeout=30):
@@ -71,6 +73,8 @@ def main():
                 bridge.connectRuntime()
                 wait(lambda: bridge.connected and bridge.state['model_loaded'] and bridge.state['playing'], timeout=60)
                 assert bridge.state['window_backend'] == args.backend, bridge.state
+                assert Path(bridge.state['model_path']) == prefix / 'share/domovushka/assets/starter/models/vespa.vrm'
+                assert engine.rootObjects()[0].isVisible() == (run == 0), 'Studio should open only on first launch'
                 bounds = request(dict(action='get_frame_bounds'), 'Installed pixels')['data']
                 pixels = bounds['visible_pixels']
                 assert pixels > 100, bounds

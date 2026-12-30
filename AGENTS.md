@@ -78,7 +78,8 @@ local copies and third-party notices. Do not add generated binaries or objects.
   `visibility.py` owns hide/exit/summon/entrance across UI and MCP. Shortcut helpers
   in `qt_shortcut.py` / `visibility_shortcut.py` own Xorg grabs or temporary
   Hyprland bindings; never overwrite existing compositor bindings/configuration.
-  Studio starts hidden; closing a window keeps the background controller alive.
+  First launch opens Studio with Vespa. Later launches start with Studio hidden.
+  Closing a window keeps the background controller alive.
   Overlay right-click requests open the independent QML menu; explicit Quit stops
   the companion. Automatically owned idles rotate; manual playback/pause cancels
   ownership until Resume idle. Preserve that distinction for behaviour tests.
@@ -135,7 +136,8 @@ Analyze at ingest or use a non-destructive tap/FIFO.
   scoped to their adapter owner; terminal cancellation reasons must survive idle
   settling. `user_interaction_seq` reports native drag/orbit/zoom interruptions.
 - [Packaging](docs/packaging.md): Arch PKGBUILD, staged installs, user paths and
-  migration. GitHub Actions package builds are planned for later.
+  migration. GitHub Actions checks and release packages use `packaging/ci/`.
+  AUR publication stays manual.
 
 ## Build and verification
 

@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build both backends and test with Qt and the optional MCP SDK
+        run: |
+          python3 packaging/ci/source.py "$RUNNER_TEMP/domovushka.tar.gz"
+          docker run --rm --volume "$RUNNER_TEMP/domovushka.tar.gz:/source.tar.gz:ro" \
+            --volume "$PWD/packaging/ci:/ci:ro" debian:13 bash /ci/build.sh test

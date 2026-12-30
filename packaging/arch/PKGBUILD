@@ -1,6 +1,6 @@
 # Maintainer: Robert Fulton (rabfulton on AUR)
 pkgname=domovushka-git
-pkgver=r55.76582e8
+pkgver=r62.cae3bf2
 pkgrel=1
 pkgdesc='Animated desktop companion with a VRM renderer, Qt Quick Studio, chat and local speech'
 arch=('x86_64')
@@ -13,9 +13,9 @@ depends=('glibc' 'libgcc' 'libstdc++' 'libepoxy' 'glfw' 'libx11' 'libxext'
          'python>=3.10' 'pyside6>=6.7' 'qt6-base' 'qt6-declarative' 'qt6-wayland'
          'python-keyring>=25')
 makedepends=('git' 'cmake' 'wayland-protocols')
-checkdepends=('desktop-file-utils')
+checkdepends=('desktop-file-utils' 'ttf-dejavu')
 optdepends=('vulkan-icd-loader: local speech with Vulkan (also requires your GPU driver)'
-            'python-mcp>=1.26: external-agent MCP stdio server'
+            'python-mcp<2: external-agent MCP stdio server (requires SDK 1.26 or newer in the 1.x series)'
             'org.freedesktop.secrets: store API keys using a running, unlocked Secret Service provider'
             'python-dbus: use the KWallet keyring backend'
             'jack: optional JACK audio backend')

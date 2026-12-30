@@ -51,7 +51,8 @@ Dialog {
             GroupBox {
                 title: "Current system prompt"
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                // The wrapped prompt depends on the width assigned by the layout.
+                implicitWidth: implicitLabelWidth + leftPadding + rightPadding
                 TextArea { width: parent.width; text: dialog.chat.prompt; textFormat: TextEdit.PlainText; readOnly: true; wrapMode: TextEdit.Wrap; selectByMouse: true; background: null }
             }
             Label { text: dialog.chat.error; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#ffc2c8" }
