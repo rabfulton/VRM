@@ -56,8 +56,8 @@ Dialog {
                 ComboBox { id: exitPose; objectName: "animationExitPoseProperty"; model: entryPose.model; Layout.fillWidth: true }
             }
             Label { text: "Describe the clip's body poses; these do not trim or change the animation. Example: sit down starts standing and ends sitting. Automatic actions use these labels to chain transitions."; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#9eacc0" }
-            CheckBox { id: floorContact; objectName: "animationFloorContactProperty"; text: "Allow floor foot locking" }
-            Label { text: "Turn off for climbing, sitting, lying and motions that should keep their authored foot movement."; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#9eacc0" }
+            CheckBox { id: floorContact; objectName: "animationFloorContactProperty"; text: "Allow floor alignment and foot locking" }
+            Label { text: "Turn off to keep the original height and foot movement for climbing, sitting or lying down."; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#9eacc0" }
             Label { text: "Properties, including LLM access, are saved in the animation's .cfg file. The sidebar checkbox enables automatic use; manual previews are always available."; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#9eacc0" }
             Label { text: dialog.configError; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: "#ffc2c8" }
         }

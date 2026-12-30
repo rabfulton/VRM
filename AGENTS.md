@@ -10,7 +10,7 @@ for setup.
 - `vrm_overlay/`: reusable Python client, speech providers, Qt controller and QML.
 - `domovushka`: application launcher; `control.py` remains a compatibility entry
   point. The renderer has no embedded GUI.
-- `deps/`: vendored libraries and the ozz-animation submodule.
+- `deps/`: vendored C/C++ libraries (including minimal ozz-animation sources).
 - `tests/`: maintained native/Python/QML regressions; `scripts/`: speech setup.
 - `examples/chat_tts/`: independent typed-chat and sentence-speech prototype.
 - `docs/`: current guides; `animation/README.md`: local asset setup.
@@ -136,13 +136,13 @@ Analyze at ingest or use a non-destructive tap/FIFO.
   scoped to their adapter owner; terminal cancellation reasons must survive idle
   settling. `user_interaction_seq` reports native drag/orbit/zoom interruptions.
 - [Packaging](docs/packaging.md): Arch PKGBUILD, staged installs, user paths and
-  migration. GitHub Actions checks and release packages use `packaging/ci/`.
+  migration. GitHub Actions release packages use `packaging/ci/`.
   AUR publication stays manual.
 
 ## Build and verification
 
 Build with `make`; run `./domovushka --model /path/to/avatar.vrm`, or
-`./vrm-overlay /path/to/avatar.vrm`. Initialize the ozz submodule before building.
+`./vrm-overlay /path/to/avatar.vrm`.
 `USE_OZZ=0` omits ozz sampling/transitions and leg IK; run `make clean` when changing
 this feature flag. There is no Jolt dependency.
 

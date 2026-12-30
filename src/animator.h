@@ -38,6 +38,7 @@ typedef enum {
 } BlendGroup;
 
 extern float g_anim_blend_time_default;
+#define ANIM_DEFAULT_SEAM_SECONDS 0.45f
 extern float g_anim_seam_blend_time_default;
 extern float g_anim_blend_group_factors[BLEND_GROUP_COUNT];
 
@@ -52,6 +53,7 @@ void animator_blend_to(Animator *anim, int index, float duration, int loop_remai
 float animator_compute_auto_blend_time(Animator *anim, int to_anim);
 int animator_compute_loop_remaining(Animator *anim, int index);
 void animator_set_loop_policy(Animator *anim, bool specified, bool allowed);
+void animator_set_floor_contact(Animator *anim, bool allowed);
 void animator_cleanup(Animator *anim);
 void animator_sample_frame(GltfModel *model, int anim_idx, float time);
 

@@ -66,17 +66,31 @@ static float contact_weight(float value) { return value*value*(3-2*value); }
 
 /* Derive the hinge and pole from the pose the viewer sees, never from the
  * unblended incoming clip. Near a straight knee retain the previous plane. */
-static void knee_plane(FootPlant &foot,const GltfModel *model) {
+static void knee_plane(FootPlant &foot,const GltfModel *model,float dt) {
     float hip[3],knee[3],ankle[3],ab[3],bc[3],axis[3],rotation[4];
     position(model,foot.hip,hip);position(model,foot.knee,knee);position(model,foot.ankle,ankle);
     glm_vec3_sub(knee,hip,ab);glm_vec3_sub(ankle,knee,bc);
     glm_vec3_cross(ab,bc,axis);
-    if(glm_vec3_norm(axis)>foot.length*foot.length*0.002f) {
+    const float curvature=glm_vec3_norm(axis)/(foot.length*foot.length);
+    if(curvature>0.002f) {
         float direction[3],bend[3];glm_vec3_sub(ankle,hip,direction);glm_vec3_normalize(direction);
         float along=glm_vec3_dot(ab,direction);
         for(int k=0;k<3;k++)bend[k]=ab[k]-along*direction[k];
-        glm_vec3_normalize_to(bend,foot.pole);
+        glm_vec3_normalize(bend);
         glm_vec3_negate(axis);glm_vec3_normalize(axis);
+        // Crossing a nearly straight leg can reverse the measured normal.
+        // Keep the same bend side throughout contact and filter the pole,
+        // while retaining the exact hinge axis for the two-bone solve.
+        if(dt>0 && glm_vec3_dot(bend,foot.pole)<0) {
+            glm_vec3_negate(bend);
+            glm_vec3_negate(axis);
+        }
+        // For equal segments, four times curvature is sin(knee angle).
+        // Reduce sensitivity to noisy normals below about six degrees.
+        const float confidence=std::min(1.0f,curvature/0.025f);
+        const float follow=dt>0 ? 1-expf(-18*confidence*confidence*dt) : 1;
+        glm_vec3_lerp(foot.pole,bend,follow,foot.pole);
+        glm_vec3_normalize(foot.pole);
         if(node_rotation(model,foot.knee,rotation)) {
             versor inverse;glm_quat_inv(rotation,inverse);glm_quat_rotatev(inverse,axis,foot.knee_axis);
             glm_vec3_normalize(foot.knee_axis);
@@ -135,7 +149,7 @@ void foot_lock_set_model(FootLock *lock,GltfModel *model) {
 #endif
         foot.pole[2]=1;foot.knee_axis[0]=-1;
 #ifdef VRM_USE_OZZ
-        if(foot.supported) knee_plane(foot,model);
+        if(foot.supported) knee_plane(foot,model,0);
 #endif
     }
 }
@@ -148,8 +162,15 @@ void foot_lock_new_clip(FootLock *lock) {
 }
 
 void foot_lock_observe(FootLock *lock,GltfModel *model,float dt) {
-    if(!lock->enabled || !lock->clip_allowed || !model || model->nodes!=lock->nodes) return;
+    if(!lock->enabled || !model || model->nodes!=lock->nodes) return;
     if(!std::isfinite(dt)||dt<=0 || dt>0.1f) { foot_lock_reset(lock); return; }
+    if(!lock->clip_allowed) {
+        for(auto &foot:lock->feet) {
+            foot.planted=false;foot.wants_contact=false;
+            foot.has_reference=false;foot.stable_time=0;
+        }
+        return;
+    }
     if(lock->calibrate_floor) {
         float lowest=INFINITY, length=0;
         for(const auto &foot:lock->feet) if(foot.supported) {
@@ -185,20 +206,40 @@ void foot_lock_observe(FootLock *lock,GltfModel *model,float dt) {
     }
 }
 
+bool foot_lock_pelvis_delta(const FootLock *lock,const GltfModel *model,
+                            float height,float delta[3]) {
+    if(!valid(model,lock->pelvis)) return false;
+    int parent=model->nodes[lock->pelvis].parent_index;
+    vec3 vertical={0,height,0};
+    if(valid(model,parent)) {
+        mat4 inverse;
+        glm_mat4_inv((vec4*)model->nodes[parent].world_matrix,inverse);
+        glm_mat4_mulv3(inverse,vertical,0,delta);
+    } else glm_vec3_copy(vertical,delta);
+    return std::isfinite(delta[0]) && std::isfinite(delta[1]) && std::isfinite(delta[2]);
+}
+
 void foot_lock_apply(FootLock *lock,GltfModel *model,float dt) {
-    if(!lock->enabled || !lock->clip_allowed || !model || model->nodes!=lock->nodes || dt<=0 || dt>0.1f) return;
+    if(!lock->enabled || !model || model->nodes!=lock->nodes || dt<=0 || dt>0.1f) return;
+    if(!lock->clip_allowed) {
+        bool active=fabsf(lock->pelvis_offset)>1e-6f || fabsf(lock->pelvis_velocity)>1e-6f;
+        for(const auto &foot:lock->feet) if(foot.weight>0) active=true;
+        if(!active) { lock->pelvis_offset=lock->pelvis_velocity=0; return; }
+    }
 #ifdef VRM_USE_OZZ
     float targets[2][3]{};
     float pelvis_drop=0,maximum_drop=0;
     for(int side=0;side<2;side++) {
         auto &foot=lock->feet[side];
         if(!foot.supported) continue;
+        if(!lock->clip_allowed) { foot.planted=false; foot.wants_contact=false; }
         float rotation[4];
         if(!node_rotation(model,foot.hip,rotation)||!node_rotation(model,foot.knee,rotation)||!node_rotation(model,foot.ankle,rotation)) {
             foot.planted=false;foot.weight=0;foot.error=0;continue;
         }
         float ankle[3],hip[3];position(model,foot.ankle,ankle);position(model,foot.hip,hip);
         if(!foot.planted && foot.wants_contact && foot.stable_time>=0.06f && foot.weight<=0) {
+            knee_plane(foot,model,0);
             foot.planted=true;memcpy(foot.anchor,ankle,sizeof(ankle));
             foot.anchor[1]=foot.ground_height;
             node_rotation(model,foot.ankle,foot.anchor_rotation);
@@ -223,13 +264,9 @@ void foot_lock_apply(FootLock *lock,GltfModel *model,float dt) {
      * That remaining drop is expected temporary IK error, not a failed anchor.
      * Rejecting it here would release/reacquire a stationary foot repeatedly. */
     const float pending_drop=std::max(0.0f,lock->pelvis_offset-pelvis_target);
-    if(valid(model,lock->pelvis) && fabsf(lock->pelvis_offset)>1e-7f) {
-        int parent=model->nodes[lock->pelvis].parent_index;
-        vec3 local_delta={0,lock->pelvis_offset,0};
-        if(valid(model,parent)) {
-            mat4 inverse;glm_mat4_inv((vec4*)model->nodes[parent].world_matrix,inverse);
-            vec3 world_delta={0,lock->pelvis_offset,0};glm_mat4_mulv3(inverse,world_delta,0,local_delta);
-        }
+    vec3 local_delta;
+    if(fabsf(lock->pelvis_offset)>1e-7f &&
+       foot_lock_pelvis_delta(lock,model,lock->pelvis_offset,local_delta)) {
         for(int k=0;k<3;k++)model->nodes[lock->pelvis].translation[k]+=local_delta[k];
         gltf_update_transforms(model);
     }
@@ -240,7 +277,7 @@ void foot_lock_apply(FootLock *lock,GltfModel *model,float dt) {
         if(!node_rotation(model,foot.hip,rotation)||!node_rotation(model,foot.knee,rotation)||!node_rotation(model,foot.ankle,rotation)) {
             foot.planted=false;foot.weight=0;continue;
         }
-        knee_plane(foot,model);
+        knee_plane(foot,model,dt);
         ozz::math::Float4x4 matrices[3];int nodes[]={foot.hip,foot.knee,foot.ankle};
         for(int n=0;n<3;n++) for(int col=0;col<4;col++)
             matrices[n].cols[col]=ozz::math::simd_float4::LoadPtrU(model->nodes[nodes[n]].world_matrix+col*4);

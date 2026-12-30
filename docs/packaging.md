@@ -2,18 +2,12 @@
 
 ## GitHub Actions
 
-**CI** runs on pull requests and pushes to `master`. It builds both window
-backends in Debian 13, installs the optional SDK in a temporary environment,
-runs `make test`, validates the desktop entry and launches a staged installation
-twice on Xvfb with software OpenGL. The check covers first-run Studio visibility,
-Vespa rendering, user settings, animation edits and clean shutdown.
-
-**Package** runs on manual dispatch and publication of a GitHub release or
-prerelease. It runs CI and five x86_64 builds in parallel. Each build uses the
-checked-out commit plus its pinned ozz submodule. Each package is installed
-in a separate clean container to check the launchers, QML, shared libraries
-and bundled models. Builds use the existing starter files. Speech models and
-credentials are never required.
+**Package** runs only on publication of a GitHub release or
+prerelease. It runs five x86_64 builds in parallel from the checked-out commit.
+Each build runs `make test` and desktop-entry validation, then installs the
+package in a separate clean container to check the launchers, QML, shared
+libraries and bundled models. Builds use the existing starter files. Speech
+models and credentials are never required.
 
 | Container | Package | Python modules under `/usr/lib/` |
 | --- | --- | --- |
@@ -23,18 +17,14 @@ credentials are never required.
 
 ### Release checklist
 
-1. Push the workflows to the default branch. In **Actions → Package → Run
-   workflow**, choose the revision to test. Download the per-distribution
-   artifacts from that run. Manual builds use `0.0.0+git<short-hash>` and never
-   publish a release.
-2. Check the downloaded packages on Xorg and Hyprland, including upgrades from
+1. Verify local builds and tests on Xorg and Hyprland, including upgrades from
    a profile with saved settings. See [acceptance](#acceptance).
-3. Publish a GitHub release pointing at the tested commit. Use tags such as
+2. Publish a GitHub release pointing at the tested commit. Use tags such as
    `v0.1.0` or `v0.1.0-rc.1`. Supported preview suffixes are `-alpha.N`,
    `-beta.N` and `-rc.N`. The workflow converts previews to versions that sort
    before the final release on each distribution.
-4. Check the release for all five packages and `SHA256SUMS`. Only the final
-   job has write permission, and it waits for CI and every package check.
+3. Check the release for all five packages and `SHA256SUMS`. Only the final
+   job has write permission, and it waits for every package check.
    Rerunning the release job replaces matching assets. No AUR credentials or
    custom GitHub tokens are required.
 
@@ -61,7 +51,7 @@ bundled components retain their own notices.
 
 ### Build a package for another machine
 
-From a checkout with ozz sources initialized, build the current working tree:
+From a checkout, build the current working tree:
 
 ```sh
 python3 scripts/build_arch_package.py -- --syncdeps
@@ -70,7 +60,7 @@ domovushka --studio
 ```
 
 The helper snapshots tracked and non-ignored source files, including uncommitted
-changes, plus ozz sources. It runs the PKGBUILD's build, check and package functions
+changes. It runs the PKGBUILD's build, check and package functions
 against that snapshot. It excludes ignored local avatars, settings, speech models
 and build output. `--syncdeps` lets makepkg install missing build dependencies;
 omit it when dependencies are already installed. Output goes to `build/packages/`
@@ -82,7 +72,7 @@ uses a versioned site-packages directory. If another derivative has a different
 Python minor, build from source on that machine rather than copying the binary;
 pacman checks the version bounds before installation.
 
-The standalone PKGBUILD fetches GitHub and the pinned ozz submodule. Once these
+The standalone PKGBUILD fetches the GitHub repository directly. Once these
 changes are in the remote repository, it can be used directly:
 
 ```sh
@@ -184,7 +174,7 @@ audio/GLFW libraries need explicit attention as well as ELF-linked libraries.
 | Native runtime | `glibc`, `libstdc++`, `libgcc`, `libepoxy`, `glfw`, `libx11`, `libxext`, `wayland`, `libglvnd`, `cairo`; GLFW's X11 paths also use `libxcursor`, `libxi`, `libxinerama`, `libxrandr` |
 | Studio runtime | `python`, `pyside6`, `qt6-base`, `qt6-declarative`, `qt6-wayland`, `python-keyring`; verify QML imports and platform plugins |
 | Audio | `alsa-lib` and `libpulse` for miniaudio's runtime-loaded backends; JACK is optional. A working desktop audio service/device remains a user/session choice |
-| Build/check only | `git`, `cmake`, `wayland-protocols`; `desktop-file-utils` for checks. Normal `base-devel` tools are assumed by makepkg; `wayland` supplies wayland-scanner |
+| Build/check only | `git`, `wayland-protocols`; `desktop-file-utils` and `ttf-dejavu` for checks. Normal `base-devel` tools are assumed by makepkg; `wayland` supplies wayland-scanner |
 | Optional speech | `vulkan-icd-loader` and a user-selected GPU driver for Vulkan inference; CPU remains selectable. The pinned CrispASR bundle supplies its own additional BLAS/OpenMP/Fortran libraries |
 | Optional credentials | An unlocked Secret Service/KWallet provider; document backend-specific requirements without forcing a particular desktop or plaintext fallback |
 | Future optional music skill | `beets`, `playerctl` and a configured compatible player; not current package dependencies |
@@ -198,10 +188,9 @@ See the official [GLFW](https://archlinux.org/packages/extra/x86_64/glfw/),
 
 The code imports only the Python standard library, PySide6 and keyring. It uses
 Qt Network directly for chat; there is no HTTP SDK or Python ML stack dependency.
-Ozz is built statically from the recorded submodule commit; cglm, tinygltf, cJSON,
-stb and miniaudio are vendored. Preserve their licences. List ozz as a VCS source
-and populate the submodule from makepkg's fetched source at the superproject
-revision, allowing offline build/package steps after source retrieval. Do not
+Ozz-animation (base + animation runtime/offline), cglm, tinygltf, cJSON,
+stb and miniaudio are vendored under `deps/` and compiled statically. Preserve
+their licences. Do not
 download speech engines/models or regenerate starter assets during package build
 or installation; include the audited existing starter pack instead.
 

@@ -44,7 +44,7 @@ Flags use exactly `0` or `1`; invalid values are disabled and reported by Studio
 | `is_exit` | **Play before hiding**. Defaults to `0`; enabled exits play once before hiding and are excluded from the idle pool. Independent of `exit_pose`, which describes body posture. |
 | `llm_enabled` | **Available to LLM**. Offer the clip to the chat model only while its sidebar master switch is also on. Stored in the sidecar; absent values inherit the existing LLM choice or conservative first-use defaults. |
 | `entry_pose`, `exit_pose` | `standing`, `sitting`, `lying` or `crouching`; default `standing`. Describe pose compatibility for automatic actions. |
-| `floor_contact` | `0` releases flat-floor IK for this clip; `1` permits it when the user's global foot locking is enabled. Defaults to `1`. |
+| `floor_contact` | `0` disables floor alignment and flat-floor IK for this clip. The default `1` allows [floor alignment](foot-planting.md#matching-floor-heights-across-clips) and permits IK when global foot locking is enabled. |
 
 For old files without flags, Studio recognizes `Enter_from_left` as a one-shot
 startup and `Relax` as a looping idle. `Thinking` remains loopable but is not an

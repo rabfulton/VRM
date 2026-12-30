@@ -71,6 +71,14 @@ void pose_transition_init(PoseTransition *transition, const PoseTransform *sourc
     for (int i=0;i<3;i++) transition->velocity.rotation[i] = omega[i]-0.5f*c[i]+a*cc[i];
 }
 
+/* Bound follow-through when cutting out of fast motion. The weight has
+ * unit slope at zero and saturates smoothly, preserving the initial velocity
+ * without extrapolating a fast limb for the entire transition. */
+static float follow_through(float weight, const float v[3], float limit) {
+    float speed2 = v[0]*v[0] + v[1]*v[1] + v[2]*v[2];
+    return weight/sqrtf(1 + weight*weight*speed2/(limit*limit));
+}
+
 void pose_transition_sample(const PoseTransition *transition, const PoseTransform *target,
                             float elapsed, float duration, PoseTransform *output) {
     *output = *target;
@@ -80,11 +88,13 @@ void pose_transition_sample(const PoseTransition *transition, const PoseTransfor
     /* Quintic offset decay: exact source pose/velocity, exact target at the end. */
     float position = remaining3*(1+3*u+6*u*u);
     float velocity = duration*u*remaining3*(1+3*u);
+    float linear = follow_through(velocity, transition->velocity.translation, 0.05f);
+    float angular = follow_through(velocity, transition->velocity.rotation, 0.25f);
     float rotation[3], correction[4];
     for (int i=0;i<3;i++) {
-        output->translation[i] += position*transition->offset.translation[i]+velocity*transition->velocity.translation[i];
+        output->translation[i] += position*transition->offset.translation[i]+linear*transition->velocity.translation[i];
         output->scale[i] += position*transition->offset.scale[i]+velocity*transition->velocity.scale[i];
-        rotation[i] = position*transition->offset.rotation[i]+velocity*transition->velocity.rotation[i];
+        rotation[i] = position*transition->offset.rotation[i]+angular*transition->velocity.rotation[i];
     }
     rotation_exp(rotation, correction);
     multiply(correction, target->rotation, output->rotation);

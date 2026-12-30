@@ -27,6 +27,12 @@ void ozz_bridge_clear_model(void);
 bool ozz_bridge_sample_into_model(GltfModel *model, int anim_index,
                                   float time_sec);
 
+// Prepare endpoint corrections on a wrap. Align the sampled root before
+// observing contacts. Joint corrections follow observation in blend_apply.
+void ozz_bridge_begin_loop(int index, float length, float speed, float duration,
+                           bool compatible);
+void ozz_bridge_align_loop(GltfModel *model, float time, float dt, bool wrapped);
+
 // --- Blending API ---
 
 // Start from the last recorded animation-layer pose/velocity (before IK).

@@ -1,6 +1,6 @@
 pkgbase = domovushka-git
 	pkgdesc = Animated desktop companion with a VRM renderer, Qt Quick Studio, chat and local speech
-	pkgver = r62.cae3bf2
+	pkgver = r63.6d9ecc0
 	pkgrel = 1
 	url = https://github.com/rabfulton/VRM
 	arch = x86_64
@@ -13,7 +13,6 @@ pkgbase = domovushka-git
 	checkdepends = desktop-file-utils
 	checkdepends = ttf-dejavu
 	makedepends = git
-	makedepends = cmake
 	makedepends = wayland-protocols
 	depends = glibc
 	depends = libgcc
@@ -45,8 +44,6 @@ pkgbase = domovushka-git
 	provides = domovushka
 	conflicts = domovushka
 	source = domovushka::git+https://github.com/rabfulton/VRM.git
-	source = ozz-animation::git+https://github.com/guillaumeblanc/ozz-animation.git
-	sha256sums = SKIP
 	sha256sums = SKIP
 
 pkgname = domovushka-git

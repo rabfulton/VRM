@@ -30,13 +30,52 @@ endif
 override CPPFLAGS += $(shell pkg-config --cflags $(PLATFORM_PACKAGES))
 INCLUDES = -Ideps/cglm/include -Ideps/tinygltf -Ideps/cjson -Ideps/stb
 
-# Optional ozz animation sampling and leg IK
+# Optional ozz animation sampling and leg IK (vendored base + animation runtime/offline)
 USE_OZZ ?= 1
 DEPS_BUILD_DIR = deps/_build
 OZZ_BUILD_DIR = $(DEPS_BUILD_DIR)/ozz
-OZZ_LIBS = $(OZZ_BUILD_DIR)/src/animation/offline/libozz_animation_offline_rd.a \
-           $(OZZ_BUILD_DIR)/src/animation/runtime/libozz_animation_rd.a \
-           $(OZZ_BUILD_DIR)/src/base/libozz_base_rd.a
+OZZ_LIBS = $(OZZ_BUILD_DIR)/libozz.a
+OZZ_SRC = \
+  deps/ozz-animation/src/base/containers/string_archive.cc \
+  deps/ozz-animation/src/base/encode/group_varint.cc \
+  deps/ozz-animation/src/base/io/archive.cc \
+  deps/ozz-animation/src/base/io/stream.cc \
+  deps/ozz-animation/src/base/log.cc \
+  deps/ozz-animation/src/base/maths/box.cc \
+  deps/ozz-animation/src/base/maths/math_archive.cc \
+  deps/ozz-animation/src/base/maths/simd_math.cc \
+  deps/ozz-animation/src/base/maths/simd_math_archive.cc \
+  deps/ozz-animation/src/base/maths/soa_math_archive.cc \
+  deps/ozz-animation/src/base/memory/allocator.cc \
+  deps/ozz-animation/src/base/platform.cc \
+  deps/ozz-animation/src/animation/runtime/animation.cc \
+  deps/ozz-animation/src/animation/runtime/animation_utils.cc \
+  deps/ozz-animation/src/animation/runtime/blending_job.cc \
+  deps/ozz-animation/src/animation/runtime/ik_aim_job.cc \
+  deps/ozz-animation/src/animation/runtime/ik_two_bone_job.cc \
+  deps/ozz-animation/src/animation/runtime/local_to_model_job.cc \
+  deps/ozz-animation/src/animation/runtime/motion_blending_job.cc \
+  deps/ozz-animation/src/animation/runtime/sampling_job.cc \
+  deps/ozz-animation/src/animation/runtime/skeleton.cc \
+  deps/ozz-animation/src/animation/runtime/skeleton_utils.cc \
+  deps/ozz-animation/src/animation/runtime/track.cc \
+  deps/ozz-animation/src/animation/runtime/track_sampling_job.cc \
+  deps/ozz-animation/src/animation/runtime/track_triggering_job.cc \
+  deps/ozz-animation/src/animation/offline/additive_animation_builder.cc \
+  deps/ozz-animation/src/animation/offline/animation_builder.cc \
+  deps/ozz-animation/src/animation/offline/animation_optimizer.cc \
+  deps/ozz-animation/src/animation/offline/motion_extractor.cc \
+  deps/ozz-animation/src/animation/offline/raw_animation.cc \
+  deps/ozz-animation/src/animation/offline/raw_animation_archive.cc \
+  deps/ozz-animation/src/animation/offline/raw_animation_utils.cc \
+  deps/ozz-animation/src/animation/offline/raw_skeleton.cc \
+  deps/ozz-animation/src/animation/offline/raw_skeleton_archive.cc \
+  deps/ozz-animation/src/animation/offline/raw_track.cc \
+  deps/ozz-animation/src/animation/offline/raw_track_utils.cc \
+  deps/ozz-animation/src/animation/offline/skeleton_builder.cc \
+  deps/ozz-animation/src/animation/offline/track_builder.cc \
+  deps/ozz-animation/src/animation/offline/track_optimizer.cc
+OZZ_OBJ = $(patsubst deps/ozz-animation/src/%.cc,$(OZZ_BUILD_DIR)/%.o,$(OZZ_SRC))
 
 LDLIBS = $(shell pkg-config --libs $(PLATFORM_PACKAGES)) -lm -lstdc++ -lpthread -ldl
 
@@ -76,9 +115,13 @@ $(TARGET): $(OBJ) FORCE
 	$(CXX) $(LDFLAGS) $(OBJ) -o $@ $(LDLIBS)
 
 ifeq ($(USE_OZZ),1)
-$(OZZ_LIBS) &:
-	cmake -S deps/ozz-animation -B $(OZZ_BUILD_DIR) -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="$(filter-out -MMD -MP,$(CXXFLAGS))" -Dozz_build_tools=OFF -Dozz_build_fbx=OFF -Dozz_build_gltf=OFF -Dozz_build_samples=OFF -Dozz_build_howtos=OFF -Dozz_build_tests=OFF
-	cmake --build $(OZZ_BUILD_DIR) -j4
+$(OZZ_BUILD_DIR)/%.o: deps/ozz-animation/src/%.cc
+	mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wno-ignored-attributes -Ideps/ozz-animation/include -Ideps/ozz-animation/src -c $< -o $@
+
+$(OZZ_LIBS): $(OZZ_OBJ)
+	mkdir -p $(dir $@)
+	$(AR) rcs $@ $^
 
 $(TARGET): $(OZZ_LIBS)
 endif
@@ -98,7 +141,7 @@ debug: CFLAGS += -O0 -DDEBUG
 debug: CXXFLAGS += -O0 -DDEBUG
 debug: clean all
 
--include $(OBJ:.o=.d)
+-include $(OBJ:.o=.d) $(OZZ_OBJ:.o=.d)
 
 # Headless transport/audio regressions; no display, model, voice, or API key needed.
 TEST_BUILD_DIR ?= build/tests

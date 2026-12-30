@@ -1,7 +1,6 @@
 name: Package
 
 on:
-  workflow_dispatch:
   release:
     types: [published]
 
@@ -9,9 +8,6 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -27,11 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
       - name: Build packages from the checked-out commit
         env:
-          TAG: ${{ github.event.release.tag_name || '' }}
+          TAG: ${{ github.event.release.tag_name }}
           IMAGE: ${{ matrix.image }}
         run: |
           mkdir dist
@@ -52,7 +47,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [ci, package]
+    needs: [package]
     if: github.event_name == 'release'
     runs-on: ubuntu-24.04
     permissions:

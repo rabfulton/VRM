@@ -9,6 +9,72 @@ extern "C" {
 #include <cstring>
 #include <initializer_list>
 
+static void floor_alignment(Animator &anim, GltfModel &model, int fps) {
+    // Same stance from two different rigs, one with a brief jump and dip.
+    const float ground=model.nodes[0].base_translation[1];
+    float times[]={0,1,1.25f,1.5f,2,2.25f,2.5f,4};
+    float motion[]={0,0.98f,0, 0,0.98f,0, 0,1.28f,0, 0,0.98f,0,
+                    0,0.98f,0, 0,0.78f,0, 0,0.98f,0, 0,0.98f,0};
+    float high[]={0,1.05f,0, 0,1.05f,0};
+    float air[]={0,1.40f,0, 0,1.40f,0};
+    GltfAnimation *original=model.animations;
+    GltfAnimation clips[]={*original,*original,*original};
+    GltfAnimSampler tracks[]={*original->samplers,*original->samplers,*original->samplers};
+    tracks[0].input=times;tracks[0].keyframe_count=8;tracks[0].output=motion;
+    tracks[1].output=high;tracks[2].output=air;
+    for(int i=0;i<3;i++) {
+        clips[i].align_floor=true;
+        clips[i].samplers=&tracks[i];
+    }
+    model.animations=clips;model.animation_count=3;
+    float &y=model.nodes[0].translation[1];
+    anim.foot_lock.enabled=false;
+    animator_set_model(&anim,&model);
+    for(bool ozz:{false,true}) {
+        animator_set_use_ozz(&anim,ozz);
+        animator_set_animation(&anim,0);
+        assert(std::fabs(y-ground)<0.001f);
+        animator_set_time(&anim,1.25f);
+        assert(std::fabs(y-ground-0.30f)<0.001f);
+        animator_set_time(&anim,2.25f);
+        assert(std::fabs(y-ground+0.20f)<0.001f);
+        animator_sample_frame(&model,2,0);
+        assert(std::fabs(y-1.40f)<0.001f);
+        animator_sample_frame(&model,1,0);
+        assert(std::fabs(y-ground)<0.001f);
+        animator_set_floor_contact(&anim,false);
+        animator_set_time(&anim,0);
+        assert(std::fabs(y-0.98f)<0.001f);
+        animator_set_floor_contact(&anim,true);
+        assert(!anim.foot_lock.enabled);
+        animator_set_time(&anim,0);
+        assert(std::fabs(y-ground)<0.001f);
+    }
+    animator_play(&anim,1);
+    animator_blend_to(&anim,1,0.45f,0);
+    for(int frame=0;frame<fps;frame++) {
+        animator_update(&anim,1.0f/fps);
+        assert(std::fabs(y-ground)<0.001f);
+    }
+    // Reload with a snapshot and planted feet. Calibration must neither
+    // move the outgoing pose nor accumulate changes in the source data.
+    anim.foot_lock.enabled=true;
+    animator_set_animation(&anim,1);
+    for(int frame=0;frame<fps;frame++) animator_update(&anim,1.0f/fps);
+    const float planted=y;
+    ozz_bridge_snapshot_pose(&model,1,anim.time);
+    animator_set_model(&anim,&model);
+    assert(y==planted && ozz_bridge_snapshot_available());
+    animator_blend_to(&anim,0,0.45f,0);
+    for(int frame=0;frame<fps/2;frame++) {
+        animator_update(&anim,1.0f/fps);
+        assert(std::fabs(y-planted)<0.001f);
+        assert(anim.foot_lock.feet[0].planted && anim.foot_lock.feet[1].planted);
+    }
+    assert(motion[1]==0.98f && high[1]==1.05f);
+    model.animations=original;model.animation_count=1;
+}
+
 static void foot_transition_continuity(int fps) {
     GltfModel model{};GltfNode nodes[7]{};GltfSkin skin{};
     int children[7][2]{},parents[]={-1,0,1,2,0,4,5},joints[]={0,1,2,3,4,5,6},root=0;
@@ -75,7 +141,86 @@ static void foot_transition_continuity(int fps) {
     assert(animator_compute_loop_remaining(&anim,0)==-1);
     animator_blend_to(&anim,0,0.2f,0);
     assert(anim.loop_remaining==0);
+    floor_alignment(anim,model,fps);
     animator_cleanup(&anim);ozz_bridge_snapshot_invalidate();
+}
+
+// A turn that comes to rest 13.5 cm from its starting position, with the
+// head still turned. Use the same two-joint rig as the reload tests.
+static void loop_continuity(GltfModel &model, int fps) {
+    float times[]={0,1,3,4};
+    float hips[]={0,0,0, 0,0,0, 0,0,0.135f, 0,0,0.135f};
+    float head[]={0,0,0,1, 0,0,0,1, 0,0.5f,0,0.8660254f, 0,0.5f,0,0.8660254f};
+    GltfAnimation &clip=model.animations[0];
+    GltfAnimSampler samplers[2]={clip.samplers[0],clip.samplers[1]};
+    for(auto &sampler:samplers) {
+        sampler.input=times;
+        sampler.keyframe_count=4;
+    }
+    samplers[0].output=hips;
+    samplers[1].output=head;
+    auto *original=clip.samplers;
+    clip.samplers=samplers;
+    Animator anim;
+    animator_init(&anim);
+    animator_set_model(&anim,&model);
+    animator_set_animation(&anim,0);
+    animator_play(&anim,1);
+    float &z=model.nodes[0].translation[2], &turn=model.nodes[1].rotation[1];
+    const float dt=1.0f/fps;
+    // Cross between frames, including the final allowed repeat.
+    animator_set_time(&anim,4-dt*0.5f);
+    anim.loop_remaining=2;
+    for(int pass=0;pass<2;pass++) {
+        animator_update(&anim,dt);
+        assert(anim.loop_remaining==1-pass && anim.time<dt);
+        assert(std::fabs(z-0.135f)<0.0003f && turn>0.495f);
+        for(int frame=1;frame<4*fps;frame++) {
+            float previous=z;
+            animator_update(&anim,dt);
+            assert(std::fabs(z-previous)<0.08f*dt);
+            if(frame==fps/2) assert(z>0.125f && std::fabs(turn)<0.001f);
+        }
+    }
+    animator_update(&anim,dt);
+    assert(anim.time==4 && std::fabs(z-0.135f)<0.0003f);
+
+    // A long action fade and a wrap can overlap. The wrap must neither
+    // cancel the action nor introduce a jump in its moving target.
+    animator_blend_to(&anim,0,5,-1);
+    for(int frame=0;frame<4*fps+2;frame++) {
+        float previous=z;
+        animator_update(&anim,dt);
+        assert(std::fabs(z-previous)<0.15f*dt);
+    }
+    assert(ozz_bridge_blend_active() && anim.time<3*dt);
+    animator_set_time(&anim,0.1f);
+    assert(std::fabs(z)<0.0001f && std::fabs(turn)<0.0001f);
+    g_anim_seam_blend_time_default=0;
+    animator_set_time(&anim,4);
+    animator_update(&anim,dt);
+    assert(std::fabs(z)<0.0001f && std::fabs(turn)<0.0001f);
+    g_anim_seam_blend_time_default=ANIM_DEFAULT_SEAM_SECONDS;
+
+    // Equal endpoints can still reverse velocity. Only the last quarter
+    // of this frame is past the wrap, at either playback speed.
+    hips[5]=hips[8]=-0.2f;
+    hips[11]=0;
+    std::memcpy(head+12,head,4*sizeof(float));
+    animator_set_model(&anim,&model);
+    animator_set_animation(&anim,0);
+    assert(anim.current_animation_loopable);
+    animator_set_time(&anim,4);
+    const float endpoint=z; // Use the decoded ozz endpoint, including quantization.
+    for(float speed:{0.5f,2.0f}) {
+        animator_play(&anim,speed);
+        animator_set_time(&anim,4-0.75f*dt*speed);
+        animator_update(&anim,dt);
+        const float expected=0.2f*speed*dt*0.25f;
+        assert(z-endpoint>0.8f*expected && z-endpoint<1.1f*expected);
+    }
+    animator_cleanup(&anim);
+    clip.samplers=original;
 }
 
 int main() {
@@ -109,6 +254,7 @@ int main() {
     }
     model.animations=clips;model.animation_count=2;
     for(float &factor:g_anim_blend_group_factors)factor=1;
+    for(int fps:{30,60,144})loop_continuity(model,fps);
     g_anim_blend_group_factors[BLEND_GROUP_HEAD]=0.5f;
     Animator anim;animator_init(&anim);animator_set_model(&anim,&model);animator_set_use_ozz(&anim,true);
     animator_set_animation(&anim,0);animator_play(&anim,1);
@@ -150,5 +296,5 @@ int main() {
     ozz_bridge_blend_tick(&model,0.6f,0.1f);
     assert(std::fabs(nodes[0].translation[0]-10.1f)<0.002f);
     animator_cleanup(&anim);ozz_bridge_snapshot_invalidate();
-    std::puts("Ozz transition tests passed: reload, source velocity, endpoint, restart, speed, seek, groups and planted pelvis continuity at 30/60/144 Hz");
+    std::puts("Ozz transition tests passed: reload, source velocity, endpoint, restart, speed, seek, groups, floor alignment and planted pelvis continuity at 30/60/144 Hz");
 }

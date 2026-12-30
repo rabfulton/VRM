@@ -41,8 +41,11 @@ retain spring continuity.
 
 Animation transitions use the ozz sampler with a separate local-pose correction
 layer in `src/transition.c`. Each transition records the blended animation-layer
-pose and outgoing linear/angular/scale velocity before foot IK. Relative offsets decay with a quintic polynomial to
-zero position, velocity and acceleration at completion. Quaternion log/exp and the
+pose and outgoing linear/angular/scale velocity before foot IK. Relative offsets
+decay to zero position, velocity and acceleration at completion. To prevent
+overshoot when interrupting fast actions, the velocity contribution eases toward
+a limit of 5 cm in translation and 0.25 radians in rotation per joint. These
+limits apply only to the extra motion carried into the new clip. Quaternion log/exp and the
 SO(3) Jacobian handle rotation offsets. The target animation keeps its own playback
 clock; transitions advance in unpaused real update time, independently of playback
 speed. Seeking cancels the transition and resets velocity history. Reload snapshots
@@ -57,6 +60,28 @@ arrive at the full target pose. A factor of 0 switches that group immediately;
 captured at transition start so changing a slider cannot jump a transition midway.
 Default master duration is 0.45 seconds; automatic durations are bounded to 0.2–0.8
 seconds. Legacy animation sampling still switches immediately.
+
+## Loop seams
+
+When ozz repeats a clip, it samples the exact end and start poses and their
+velocities. The correction starts at the fraction of the frame that fell after
+the wrap. It can run underneath a transition between actions without restarting
+that transition or changing the playback clock.
+
+**Loop seam blend (s)** defaults to 0.45 seconds. Clips whose endpoints already
+match within the automatic loop tolerance use up to 0.10 seconds to smooth small
+pose and velocity differences. For short clips the base duration is capped at
+half a pass to leave room for group multipliers. Setting the slider to zero
+disables seam correction on the next wrap. Saved per-animation times still apply.
+
+A turn can finish standing still a few centimetres from its starting point.
+Returning the hips that distance in a short fade pulls against planted feet.
+For clips at least two seconds long with quiet endpoints, similar hip heights
+and a horizontal gap between 5 mm and 25 cm, the renderer aligns the next
+pass with the previous landing. It eases that offset to zero across the pass.
+Each repeat uses the same measured gap, so the avatar cannot drift farther
+each time. This changes the horizontal path during repeats. The first pass,
+one-shots and explicit seeks use the original clip coordinates.
 
 ## Air movement for spring chains
 

@@ -6,12 +6,39 @@ secondary motion. The solver changes leg rotations and a bounded pelvis translat
 it does not stretch bones. The optional ozz build must be enabled, but either the
 ozz or legacy animation sampler can supply the input pose.
 
+## Matching floor heights across clips
+
+On load, `VRMC_vrm_animation` hips translations are first retargeted from the
+animation skeleton's rest hips height to the target avatar's rest hips height
+(matching the VRM 1.0 specification). Imported VRMA files from different packs
+can still place the same avatar several centimetres higher or lower in otherwise
+similar standing poses. For non-starter VRMA clips, the renderer samples 21
+poses on the current avatar and compares the lower supporting ankle with its
+bind-pose height. It looks for a nearly extended leg and an ankle within 10%
+of leg length of the reference. A majority of poses must qualify, with the
+middle half of those heights spanning at most 4% of leg length.
+
+The renderer averages the median height with any consistent start and end
+heights. It shifts the hips by that **one constant offset** before transitions
+and contact detection. This preserves the vertical travel of jumps, dips and
+steps. Differences in stance, leg reach and posture can still change the
+height of the head or pelvis during a switch.
+
+Both samplers, seeking and window fitting use the same adjustment. The source
+file stays unchanged. Clips with no usable hips translation, animated hips
+parents, missing leg chains or no clear standing floor skip alignment. The
+starter animations already use the avatar's hip proportions and skip this step.
+The global foot planting switch controls IK independently. Set
+`floor_contact=0` for a clip that should bypass both floor alignment and IK.
+
 ## Contact ownership
 
 Each mapped upper-leg/lower-leg/foot chain has independent contact history, a
 model-space ankle anchor, an orientation anchor and an influence weight. Contact
-classification uses the **unblended target** animation, so motion introduced by a
-transition is not mistaken for an authored walking step. The IK correction is then
+classification uses the **unblended target** animation with any horizontal
+[loop alignment](motion.md#loop-seams) applied. Joint fades and action
+transitions happen after contact detection so they cannot trigger a false
+step. The IK correction is then
 applied to the displayed, blended pose. Transition pose/velocity history is recorded
 **before IK**. Direct transitions, interruptions and reload snapshots all use this
 animation-layer history; the persistent contact layer is applied once afterward.
@@ -23,8 +50,10 @@ Its influence ramps in over 80 ms. It releases over 120 ms when the target lifts
 steps, turns beyond the orientation tolerance, or becomes unreachable. A modest
 pelvis drop keeps nearly straight legs within reach; this correction is bounded
 to 18% of leg length and follows a critically damped response rather than changing
-immediately with reach requirements. Knee direction comes from the **blended** pose,
-retaining the previous plane near a straight leg. Both leg rotations and ankle
+immediately with reach requirements. Knee direction comes from the **blended** pose.
+While the foot is planted, the solver preserves the bend side and smooths the
+knee direction more strongly as the leg straightens. A fresh contact takes its
+direction from the current stance. Both leg rotations and ankle
 orientation fade with contact influence; interpolating only the target position
 would still apply full knee-plane corrections at tiny weights. Anchored ankle orientation is preserved as well as
 position. Limbs with missing mappings, zero length, nonuniform/sheared/reflected
@@ -38,9 +67,9 @@ and reacquires an otherwise stationary foot and makes the body bounce. Error
 beyond the normal tolerance plus the pending drop still releases contact, as do
 authored lifting, stepping and turning.
 
-The floor plane comes from each ankle's bind-pose height. At clip entry, a bounded
-constant height offset is inferred from the lower target foot to accommodate
-retargeted clips that float slightly above the model's bind floor. The physical
+The floor plane comes from each ankle's bind-pose height. At clip entry, contact
+detection measures any residual height difference after alignment using the
+lower target foot. This calibration only affects contact detection. The physical
 anchor plane stays fixed. The allowed calibration interval is -10% to +18% of leg
 length. Later lifts are measured relative to that calibrated clip floor. Large
 initial heights remain airborne. This is a heuristic, not authored contact metadata.

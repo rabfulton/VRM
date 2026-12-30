@@ -17,7 +17,7 @@ static bool g_ozz_enabled = false;
 #endif
 
 float g_anim_blend_time_default = 0.45f;
-float g_anim_seam_blend_time_default = 0.15f;
+float g_anim_seam_blend_time_default = ANIM_DEFAULT_SEAM_SECONDS;
 float g_anim_blend_group_factors[BLEND_GROUP_COUNT] = {
     1.0f, /* root */
     1.0f, /* spine */
@@ -31,6 +31,7 @@ float g_anim_blend_group_factors[BLEND_GROUP_COUNT] = {
 };
 
 static bool animation_is_loopable(Animator *anim, int anim_idx);
+static void prepare_floor_alignment(Animator *anim);
 
 void animator_init(Animator *anim) {
   memset(anim, 0, sizeof(Animator));
@@ -57,6 +58,7 @@ void animator_set_model(Animator *anim, GltfModel *model) {
   foot_lock_set_model(&anim->foot_lock, model);
   foot_lock_new_clip(&anim->foot_lock);
   anim->model = model;
+  prepare_floor_alignment(anim);
   anim->loop_policy_set = false;
   anim->loop_allowed = true;
   anim->time = 0;
@@ -258,6 +260,96 @@ static void sample_animation(GltfModel *model, GltfAnimation *anim, float t) {
     }
   }
   apply_global_anim_correction(model, anim);
+  if (anim->floor_node >= 0 && anim->floor_node < model->node_count) {
+    GltfNode *hips = &model->nodes[anim->floor_node];
+    for (int k = 0; k < 3; k++) hips->translation[k] += anim->floor_shift[k];
+  }
+}
+
+/* Estimate a single floor for the clip. Measuring the lower ankle preserves
+ * differences in knee bend and lets the other foot lift freely. */
+static void measure_floor(GltfModel *pose, GltfAnimation *clip, const FootLock *lock) {
+  const float length = fminf(lock->feet[0].length, lock->feet[1].length);
+  if (length <= 1e-5f || lock->pelvis < 0 || lock->pelvis >= pose->node_count ||
+      pose->nodes[lock->pelvis].is_spring_bone || !isfinite(clip->duration) ||
+      clip->duration <= 0) return;
+
+  /* A constant local displacement requires a fixed parent transform. */
+  int p = pose->nodes[lock->pelvis].parent_index;
+  for (int depth = 0; p >= 0; depth++, p = pose->nodes[p].parent_index) {
+    if (depth >= pose->node_count || p >= pose->node_count || pose->nodes[p].is_spring_bone ||
+        (p < clip->node_mask_count && clip->node_mask && clip->node_mask[p])) return;
+  }
+  enum { samples = 21 };
+  float heights[samples], endpoints[2];
+  int count = 0;
+  for (int i = 0; i < samples; i++) {
+    sample_animation(pose, clip, clip->duration * i / (samples - 1));
+    gltf_update_transforms(pose);
+    float lowest = INFINITY;
+    for (int side = 0; side < 2; side++) {
+      const FootPlant *foot = &lock->feet[side];
+      float ankle = pose->nodes[foot->ankle].world_matrix[13];
+      float hip = pose->nodes[foot->hip].world_matrix[13];
+      if (hip - ankle >= 0.8f * foot->length)
+        lowest = fminf(lowest, ankle - foot->ground_height);
+    }
+    if (i == 0) endpoints[0] = lowest;
+    if (i == samples-1) endpoints[1] = lowest;
+    if (fabsf(lowest) > 0.10f * length) continue;
+    int j = count++;
+    while (j > 0 && heights[j - 1] > lowest) {
+      heights[j] = heights[j - 1];
+      j--;
+    }
+    heights[j] = lowest;
+  }
+  /* Ignore isolated touchdowns and clips without a consistent support level. */
+  if (count <= samples / 2 || heights[3*count/4] - heights[count/4] > 0.04f * length)
+    return;
+  float height = 0.5f * (heights[count/2] + heights[(count-1)/2]);
+  // Favor the poses used at clip switches when they agree with the
+  // measured floor. An airborne first or last frame gets no vote.
+  float sum = height;
+  int votes = 1;
+  for (int i = 0; i < 2; i++) {
+    if (fabsf(endpoints[i] - height) < 0.04f * length && fabsf(endpoints[i]) <= 0.10f * length) {
+      sum += endpoints[i];
+      votes++;
+    }
+  }
+  height = sum / votes;
+  if (fabsf(height) > 0.002f * length &&
+      foot_lock_pelvis_delta(lock, pose, -height, clip->floor_shift))
+    clip->floor_node = lock->pelvis;
+}
+
+static void prepare_floor_alignment(Animator *anim) {
+  if (!anim || !anim->model) return;
+  /* Sample on a private pose so a reload cannot disturb the outgoing pose,
+   * its spring state, or the pre-IK snapshot used by the next transition. */
+  GltfModel pose = *anim->model;
+  pose.nodes = NULL;
+  for (int i = 0; i < pose.animation_count; i++) {
+    GltfAnimation *clip = &pose.animations[i];
+    clip->floor_node = -1;
+    if (!clip->align_floor || !anim->foot_lock.clip_allowed || pose.node_count <= 0) continue;
+    if (!pose.nodes) {
+      size_t bytes = (size_t)pose.node_count * sizeof(GltfNode);
+      pose.nodes = malloc(bytes);
+      if (!pose.nodes) continue;
+      memcpy(pose.nodes, anim->model->nodes, bytes);
+    }
+    measure_floor(&pose, clip, &anim->foot_lock);
+  }
+  free(pose.nodes);
+}
+
+void animator_set_floor_contact(Animator *anim, bool allowed) {
+  if (anim->foot_lock.clip_allowed == allowed) return;
+  anim->foot_lock.clip_allowed = allowed;
+  foot_lock_new_clip(&anim->foot_lock);
+  prepare_floor_alignment(anim);
 }
 
 static void copy_pose_arrays(GltfModel *model, float *t, float *r, float *s) {
@@ -413,53 +505,26 @@ void animator_update(Animator *anim, float dt) {
   const float dt_scaled = dt * anim->speed;
   anim->time += dt_scaled;
 
-  /* Loop */
+  bool wrapped = false;
   if (animation->duration > 0) {
-    if (anim->time > animation->duration) {
+    while (anim->time > animation->duration || anim->time < 0) {
       if (anim->loop_remaining == 0) {
-        anim->time = animation->duration;
-      } else {
-        bool did_wrap = false;
-        while (anim->time > animation->duration) {
-          anim->time -= animation->duration;
-          did_wrap = true;
-          foot_lock_reset_reference(&anim->foot_lock);
-          if (anim->loop_remaining > 0) {
-            anim->loop_remaining--;
-            if (anim->loop_remaining == 0) {
-              anim->time = animation->duration;
-              did_wrap = false;
-              break;
-            }
-          }
-        }
-
-#ifdef VRM_USE_OZZ
-        // Optional seam blending for forced loops on non-loopable clips.
-        // If the clip doesn't match at the seam, cross-fade the end pose into
-        // the beginning to avoid a hard pop.
-        if (did_wrap && g_ozz_ready && g_ozz_enabled &&
-            !anim->current_animation_loopable &&
-            g_anim_seam_blend_time_default > 0.001f &&
-            !ozz_bridge_blend_active()) {
-          // Use the last displayed animation-layer pose across the seam.
-          // The recorded source excludes the downstream contact correction.
-          ozz_bridge_snapshot_pose(model, anim->current_animation,
-                                   animation->duration);
-          // Blend from the end pose to the wrapped time of the same clip.
-          (void)ozz_bridge_blend_from_snapshot(
-              anim->current_animation, anim->time, g_anim_seam_blend_time_default, anim->speed);
-        }
-#endif
-      }
-    }
-    while (anim->time < 0) {
-      if (anim->loop_remaining == 0) {
-        anim->time = 0.0f;
+        anim->time = anim->time < 0 ? 0 : animation->duration;
         break;
       }
-      anim->time += animation->duration;
+      anim->time += anim->time < 0 ? animation->duration : -animation->duration;
+      if (anim->loop_remaining > 0) anim->loop_remaining--;
+      wrapped = true;
     }
+  }
+  if (wrapped) {
+    foot_lock_reset_reference(&anim->foot_lock);
+#ifdef VRM_USE_OZZ
+    if (g_ozz_ready && g_ozz_enabled)
+      ozz_bridge_begin_loop(anim->current_animation, animation->duration,
+                            anim->speed, g_anim_seam_blend_time_default,
+                            anim->current_animation_loopable);
+#endif
   }
 
   /* Observe contacts on the raw target, so the fade itself is never mistaken
@@ -468,6 +533,8 @@ void animator_update(Animator *anim, float dt) {
   if (!(g_ozz_ready && g_ozz_enabled) ||
       !ozz_bridge_sample_into_model(model, anim->current_animation, anim->time)) {
     sample_animation(model, animation, anim->time);
+  } else {
+    ozz_bridge_align_loop(model, anim->time, dt, wrapped);
   }
 #else
   sample_animation(model, animation, anim->time);
@@ -475,12 +542,9 @@ void animator_update(Animator *anim, float dt) {
   gltf_update_transforms(model);
   foot_lock_observe(&anim->foot_lock, model, dt);
 #ifdef VRM_USE_OZZ
-  if (g_ozz_ready && g_ozz_enabled && ozz_bridge_blend_active()) {
-    ozz_bridge_blend_apply(model, dt);
+  if (g_ozz_ready && g_ozz_enabled && ozz_bridge_blend_apply(model, dt))
     gltf_update_transforms(model);
-  }
-#endif
-#ifdef VRM_USE_OZZ
+
   /* Transitions operate upstream of IK. Recording the corrected pose here
    * would apply the existing pelvis/leg correction a second time on restart. */
   if (g_ozz_ready && g_ozz_enabled) ozz_bridge_record_pose(model, dt);
@@ -758,7 +822,7 @@ bool animator_get_use_ozz(const Animator *anim) {
 }
 
 void animator_rebuild_ozz(Animator *anim, bool keep_snapshot) {
-  (void)anim;
+  prepare_floor_alignment(anim);
   (void)keep_snapshot;
 #ifdef VRM_USE_OZZ
   if (!g_ozz_enabled) {

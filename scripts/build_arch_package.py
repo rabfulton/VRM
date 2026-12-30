@@ -26,20 +26,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     version = f'r{git("rev-list", "--count", "HEAD").decode().strip()}.{git("rev-parse", "--short=7", "HEAD").decode().strip()}.local'
     entries = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0')
-    submodule = ROOT / 'deps/ozz-animation'
-    if not (submodule / 'CMakeLists.txt').is_file():
-        parser.error('Initialize ozz first: git submodule update --init --recursive')
-    repository = Path(git('rev-parse', '--show-toplevel', cwd=submodule).decode().strip())
-    if repository.resolve() == submodule.resolve():
-        ozz_files = [Path(os.fsdecode(name)) for name in git('ls-files', '-z', cwd=submodule).split(b'\0') if name]
-    else:
-        # Source archives/existing development trees may have unpacked ozz data
-        # without its Git metadata. Do not accidentally query the parent index.
-        ozz_files = [path.relative_to(submodule) for path in submodule.rglob('*')
-                     if path.is_file() and not {'.git', '__pycache__', 'build'}.intersection(path.relative_to(submodule).parts)]
-    entries += [os.fsencode(Path('deps/ozz-animation') / name) for name in ozz_files]
     # Match makepkg's source layout, including uncommitted source changes but no
-    # ignored models/settings, build output or submodule Git metadata.
+    # ignored models/settings or build output.
     with tempfile.TemporaryDirectory(prefix='domovushka-arch-') as temporary:
         work = Path(temporary)
         archive = work / 'domovushka.tar.gz'
@@ -57,7 +45,7 @@ def main():
         recipe = (ROOT / 'packaging/arch/PKGBUILD').read_text()
         recipe += (f'\n# Local working-tree snapshot; upstream build/check/package functions are unchanged.\n'
                    f'source=("domovushka.tar.gz")\nsha256sums=("{digest}")\n'
-                   f'pkgver() {{ printf "%s" "{version}"; }}\nprepare() {{ :; }}\n')
+                   f'pkgver() {{ printf "%s" "{version}"; }}\n')
         (work / 'PKGBUILD').write_text(recipe)
         forwarded = args.makepkg_args
         if forwarded[:1] == ['--']:

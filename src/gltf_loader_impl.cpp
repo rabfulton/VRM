@@ -2403,22 +2403,41 @@ extern "C" bool gltf_load_animation_impl(GltfModel *model,
       else if (channel.target_path == "weights")
         c->path = GLTF_PATH_WEIGHTS;
 
-      /* Starter VRMA clips use a canonical hips height of one metre. Adapt
-       * pose displacement to the target VRM's hips, preserving target offsets.
-       * This marker deliberately leaves existing unmarked clips unchanged. */
-      if (c->path==GLTF_PATH_TRANSLATION && c->target_node>=0 && sampler_valid &&
-          anim_gltf.extras.IsObject() && anim_gltf.extras.Has("vrmOverlay")) {
-        const auto &extra=anim_gltf.extras.Get("vrmOverlay");
-        auto hips=model_humanoid_map.find("hips");
-        if (extra.IsObject() && extra.Has("normalizedHips") && extra.Get("normalizedHips").IsBool() &&
-            extra.Get("normalizedHips").Get<bool>() && hips!=model_humanoid_map.end() && c->target_node==hips->second) {
-          const auto &src=anim_gltf.nodes[anim_node_idx];
-          auto &sampler=a->samplers[c->sampler_index];
-          const auto &target=model->nodes[c->target_node];
-          if (src.translation.size()==3 && src.translation[1]>0.1 && sampler.output_stride==3 && target.base_translation[1]>0) {
-            float scale=target.base_translation[1]/(float)src.translation[1];
-            for(int k=0;k<sampler.keyframe_count;k++) for(int axis=0;axis<3;axis++)
-              sampler.output[k*3+axis]=target.base_translation[axis]+(sampler.output[k*3+axis]-(float)src.translation[axis])*scale;
+      /* Retarget VRMC_vrm_animation hips translation proportionally from the
+       * animation rig's rest hips height to the target VRM's rest hips height
+       * (VRM 1.0 specification). Starter clips with normalizedHips skip the
+       * secondary floor-alignment pass; third-party VRMA clips still allow a
+       * small constant floor adjustment for residual authoring differences. */
+      bool normalized_hips = false;
+      const bool is_vrma = anim_gltf.extensions.count("VRMC_vrm_animation") > 0;
+      if (is_vrma && anim_gltf.extras.IsObject() && anim_gltf.extras.Has("vrmOverlay")) {
+        const auto &extra = anim_gltf.extras.Get("vrmOverlay");
+        if (extra.IsObject() && extra.Has("normalizedHips") &&
+            extra.Get("normalizedHips").IsBool() &&
+            extra.Get("normalizedHips").Get<bool>()) {
+          normalized_hips = true;
+        }
+      }
+      if (c->path == GLTF_PATH_TRANSLATION && c->target_node >= 0 && sampler_valid && is_vrma) {
+        auto hips = model_humanoid_map.find("hips");
+        if (hips != model_humanoid_map.end() && c->target_node == hips->second) {
+          const auto &src = anim_gltf.nodes[anim_node_idx];
+          auto &sampler = a->samplers[c->sampler_index];
+          const auto &target = model->nodes[c->target_node];
+          if (src.translation.size() == 3 && src.translation[1] > 0.1 &&
+              src.translation[1] < 3.0 && sampler.output &&
+              sampler.keyframe_count > 0 && sampler.output_stride == 3 &&
+              target.base_translation[1] > 0.1f) {
+            float src_y = (float)src.translation[1];
+            float first_y = sampler.output[1];
+            if (first_y >= -1.0f && fabsf(first_y - src_y) <= 2.0f) {
+              float scale = target.base_translation[1] / src_y;
+              for (int k = 0; k < sampler.keyframe_count; k++)
+                for (int axis = 0; axis < 3; axis++)
+                  sampler.output[k * 3 + axis] =
+                      target.base_translation[axis] +
+                      (sampler.output[k * 3 + axis] - (float)src.translation[axis]) * scale;
+            }
           }
         }
       }
@@ -2463,6 +2482,8 @@ extern "C" bool gltf_load_animation_impl(GltfModel *model,
               printf("Skipping root translation (anim Y=%.2f, model Y=%.2f)\n",
                      ty, model_hips_y);
               c->target_node = -1; /* Disable this channel */
+            } else if (!normalized_hips && anim_gltf.extensions.count("VRMC_vrm_animation")) {
+              a->align_floor = true;
             }
           }
         }

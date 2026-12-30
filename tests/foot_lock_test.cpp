@@ -91,6 +91,19 @@ static void continuity_regressions() {
         gltf_update_transforms(&rig.model);foot_lock_observe(&lock,&rig.model,1.0f/fps);
         rig.raw();foot_lock_apply(&lock,&rig.model,1.0f/fps);
         for(int k=0;k<3;k++)near(rig.nodes[3].world_matrix[12+k],knee[k],0.002f);
+
+        // The blended leg itself can pass through straight. Keep the
+        // planted knee on the same side even when the input normal flips.
+        for(float bend:{0.004f,0.0f,-0.004f,-0.008f,0.004f}) {
+            rig.raw();
+            rig.nodes[3].translation[2]=bend;
+            rig.nodes[4].translation[2]=-bend;
+            gltf_update_transforms(&rig.model);
+            foot_lock_observe(&lock,&rig.model,1.0f/fps);
+            foot_lock_apply(&lock,&rig.model,1.0f/fps);
+            assert(lock.feet[0].planted && lock.feet[0].error<0.001f);
+            assert(rig.nodes[3].world_matrix[14]>0.02f);
+        }
     }
     /* Pelvis adjustment must approach zero frame motion as dt approaches zero,
      * including when an incoming clip changes the required reach abruptly. */
@@ -172,14 +185,21 @@ int main() {
         foot_lock_observe(&lock,&rig.model,1.0f/60);foot_lock_apply(&lock,&rig.model,1.0f/60);
         assert(!lock.feet[0].planted && !lock.feet[1].planted);
     }
-    /* Clip contact policy leaves user preference intact and releases the pose. */
+    /* Clip contact policy leaves user preference intact and releases smoothly. */
     {
         Rig rig;FootLock lock;foot_lock_init(&lock);foot_lock_set_model(&lock,&rig.model);
+        for(int i=0;i<60;i++)rig.step(lock,1.0f/60,0,0.08f);
+        assert(lock.feet[0].planted && lock.pelvis_offset<-0.06f);
+        const float before=lock.pelvis_offset;
         lock.clip_allowed=false;
-        for(int i=0;i<60;i++)rig.step(lock,1.0f/60);
+        foot_lock_new_clip(&lock);
+        rig.step(lock,0.001f,0,0.08f);
         assert(lock.enabled && !lock.feet[0].planted && !lock.feet[1].planted);
+        near(lock.pelvis_offset,before,0.002f);
+        for(int i=0;i<60;i++)rig.step(lock,1.0f/60,0,0.08f);
+        near(lock.feet[0].weight,0);near(lock.feet[1].weight,0);
         near(lock.pelvis_offset,0);
-        lock.clip_allowed=true;idle(rig,lock);
+        lock.clip_allowed=true;foot_lock_new_clip(&lock);idle(rig,lock);
         assert(lock.feet[0].planted && lock.feet[1].planted);
     }
     /* Missing mappings and nonuniform limb scale gracefully preserve animation. */

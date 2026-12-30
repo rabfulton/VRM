@@ -38,6 +38,16 @@ struct BlendState {
   float blend_time = 0.f;
   float blend_duration = 0.f;
   bool active = false;
+  std::vector<PoseTransition> transitions;
+  std::vector<float> durations;
+};
+
+struct LoopState {
+  BlendState seam;
+  float length = 0;
+  float speed = 0;
+  int root = -1;
+  float dx = 0, dz = 0;
 };
 
 struct OzzModelContext {
@@ -61,9 +71,8 @@ struct OzzModelContext {
 
   std::vector<PoseTransform> history;
   std::vector<PoseVelocity> velocity;
-  std::vector<PoseTransition> transitions;
-  std::vector<float> transition_durations;
   BlendState blend;
+  LoopState loop;
 };
 
 OzzModelContext g_ctx;
@@ -551,13 +560,13 @@ bool ozz_bridge_set_model(GltfModel *model) {
 
 void ozz_bridge_clear_model(void) { g_ctx = OzzModelContext{}; }
 
-bool ozz_bridge_sample_into_model(GltfModel *model, int anim_index,
-                                  float time_sec) {
-  if (!model || model != g_ctx.model || !g_ctx.skeleton)
-    return false;
+// --- Internal helpers for blending ---
+
+static bool
+sample_animation_to_buffer_clamped(int anim_index, float time_sec,
+                                   ozz::vector<ozz::math::SoaTransform> &out) {
   if (anim_index < 0 || anim_index >= (int)g_ctx.animations.size())
     return false;
-
   const auto &anim = g_ctx.animations[(size_t)anim_index];
   if (!anim)
     return false;
@@ -576,10 +585,32 @@ bool ozz_bridge_sample_into_model(GltfModel *model, int anim_index,
   job.animation = anim.get();
   job.context = g_ctx.sampling_contexts[(size_t)anim_index].get();
   job.ratio = ratio;
-  job.output = ozz::make_span(g_ctx.locals);
-  if (!job.Run()) {
-    return false;
+  job.output = ozz::make_span(out);
+  if (!job.Run()) return false;
+
+  // Share the aligned target between display, bounds, transition velocities
+  // and both sides of the loop seam. Keep the compressed clip untouched.
+  const GltfAnimation &clip = g_ctx.model->animations[anim_index];
+  if (clip.floor_node >= 0 && clip.floor_node < (int)g_ctx.gltf_node_to_joint.size()) {
+    const int joint = g_ctx.gltf_node_to_joint[clip.floor_node];
+    if (joint >= 0) {
+      auto &t = out[joint/4].translation;
+      using namespace ozz::math;
+      const auto lane = SetI(simd_float4::zero(), simd_float4::one(), joint & 3);
+      t.x = t.x + lane * simd_float4::Load1(clip.floor_shift[0]);
+      t.y = t.y + lane * simd_float4::Load1(clip.floor_shift[1]);
+      t.z = t.z + lane * simd_float4::Load1(clip.floor_shift[2]);
+    }
   }
+  return true;
+}
+
+bool ozz_bridge_sample_into_model(GltfModel *model, int anim_index,
+                                  float time_sec) {
+  if (!model || model != g_ctx.model || !g_ctx.skeleton)
+    return false;
+  if (!sample_animation_to_buffer_clamped(anim_index, time_sec, g_ctx.locals))
+    return false;
 
   const int joint_count = g_ctx.skeleton->num_joints();
   for (int j = 0; j < joint_count; j++) {
@@ -622,35 +653,6 @@ bool ozz_bridge_sample_into_model(GltfModel *model, int anim_index,
   }
 
   return true;
-}
-
-// --- Internal helpers for blending ---
-
-static bool
-sample_animation_to_buffer_clamped(int anim_index, float time_sec,
-                                   ozz::vector<ozz::math::SoaTransform> &out) {
-  if (anim_index < 0 || anim_index >= (int)g_ctx.animations.size())
-    return false;
-  const auto &anim = g_ctx.animations[(size_t)anim_index];
-  if (!anim)
-    return false;
-
-  float ratio = 0.0f;
-  if (anim->duration() > 1e-6f) {
-    float t = time_sec;
-    if (t < 0.0f)
-      t = 0.0f;
-    if (t > anim->duration())
-      t = anim->duration();
-    ratio = t / anim->duration();
-  }
-
-  ozz::animation::SamplingJob job;
-  job.animation = anim.get();
-  job.context = g_ctx.sampling_contexts[(size_t)anim_index].get();
-  job.ratio = ratio;
-  job.output = ozz::make_span(out);
-  return job.Run();
 }
 
 static BlendGroup humanoid_name_to_blend_group(std::string_view n) {
@@ -737,32 +739,104 @@ static std::vector<PoseTransform> transition_source(const GltfModel *model) {
   return source;
 }
 
-static bool begin_transition(const std::vector<PoseTransform> &source,
+// Sample velocities over a small, fixed wall-time interval on both sides.
+static constexpr float kVelocityStep = 1.0f / 120.0f;
+
+static bool begin_transition(BlendState &blend, const std::vector<PoseTransform> &source,
                              const std::vector<PoseVelocity> &velocity,
                              int to_index, float to_time, float duration, float speed) {
   if (!g_ctx.skeleton || duration <= 0.001f || source.size() != g_ctx.joint_to_gltf_node.size()) return false;
   if (!sample_animation_to_buffer_clamped(to_index, to_time, g_ctx.locals_to) ||
-      !sample_animation_to_buffer_clamped(to_index, to_time + 0.001f*speed, g_ctx.locals)) return false;
-  g_ctx.transitions.resize(source.size());
-  g_ctx.transition_durations.resize(source.size());
+      !sample_animation_to_buffer_clamped(to_index, to_time + kVelocityStep * speed, g_ctx.locals)) return false;
+  blend.transitions.resize(source.size());
+  blend.durations.resize(source.size());
   float maximum_duration = 0;
   for (size_t j=0;j<source.size();j++) {
     PoseTransform target = buffer_pose(g_ctx.locals_to, (int)j);
     PoseTransform next = buffer_pose(g_ctx.locals, (int)j);
     PoseVelocity target_velocity;
-    pose_velocity(&target, &next, 0.001f, &target_velocity);
+    pose_velocity(&target, &next, kVelocityStep, &target_velocity);
     PoseVelocity source_velocity = j < velocity.size() ? velocity[j] : PoseVelocity{};
-    pose_transition_init(&g_ctx.transitions[j], &source[j], &source_velocity, &target, &target_velocity);
+    pose_transition_init(&blend.transitions[j], &source[j], &source_velocity, &target, &target_velocity);
     int group = g_ctx.joint_group[j];
     float factor = group < BLEND_GROUP_COUNT ? g_anim_blend_group_factors[group] : 1;
-    g_ctx.transition_durations[j] = duration * clampf(factor, 0, 2);
-    if (g_ctx.transition_durations[j] > maximum_duration) maximum_duration = g_ctx.transition_durations[j];
+    blend.durations[j] = duration * clampf(factor, 0, 2);
+    if (blend.durations[j] > maximum_duration) maximum_duration = blend.durations[j];
   }
-  g_ctx.blend.to_anim = to_index;
-  g_ctx.blend.blend_time = 0;
-  g_ctx.blend.blend_duration = maximum_duration;
-  g_ctx.blend.active = maximum_duration > 0.001f;
-  return g_ctx.blend.active;
+  blend.to_anim = to_index;
+  blend.blend_time = 0;
+  blend.blend_duration = maximum_duration;
+  blend.active = maximum_duration > 0.001f;
+  return blend.active;
+}
+
+void ozz_bridge_begin_loop(int index, float length, float speed, float duration,
+                           bool compatible) {
+  LoopState &loop = g_ctx.loop;
+  loop = LoopState{};
+  if (duration <= 0.001f || fabsf(speed) < 1e-6f || length <= 0) return;
+
+  // Use the actual endpoints even if a frame straddles the wrap. This also
+  // keeps the seam independent of any action transition still in progress.
+  const float end = speed > 0 ? length : 0;
+  if (!sample_animation_to_buffer_clamped(index, end - kVelocityStep * speed, g_ctx.locals) ||
+      !sample_animation_to_buffer_clamped(index, end, g_ctx.locals_to)) return;
+  const size_t count = g_ctx.joint_to_gltf_node.size();
+  std::vector<PoseTransform> source(count);
+  std::vector<PoseVelocity> velocity(count);
+  for (size_t j=0;j<count;j++) {
+    PoseTransform previous = buffer_pose(g_ctx.locals, (int)j);
+    source[j] = buffer_pose(g_ctx.locals_to, (int)j);
+    pose_velocity(&previous, &source[j], kVelocityStep, &velocity[j]);
+  }
+
+  // A nearly cyclic gait only needs a short tangent correction. Even at
+  // twice the group duration, finish before the next wrap.
+  if (compatible) duration = fminf(duration, 0.10f);
+  duration = fminf(duration, 0.5f * length / fabsf(speed));
+  if (!begin_transition(loop.seam, source, velocity, index, length-end, duration, speed)) return;
+  loop.speed = speed;
+  loop.length = length;
+
+  // A modest horizontal displacement between two quiet stances is drift.
+  // Return it over the whole next pass, without pulling against planted feet
+  // in the first few frames. Leave jumps and travelling motions alone.
+  for (size_t j=0;j<count;j++) {
+    const int node = g_ctx.joint_to_gltf_node[j];
+    if (g_ctx.joint_group[j] != BLEND_GROUP_ROOT || loop.seam.durations[j] <= 0 ||
+        g_ctx.model->nodes[node].is_spring_bone) continue;
+    PoseTransition &curve = loop.seam.transitions[j];
+    float *offset = curve.offset.translation;
+    const float gap = hypotf(offset[0], offset[2]);
+    const float *v = velocity[j].translation;
+    const float *dv = curve.velocity.translation;
+    if (length >= 2 && gap > 0.005f && gap < 0.25f && fabsf(offset[1]) < 0.04f &&
+        hypotf(v[0], v[2]) <= 0.12f * fabsf(speed) &&
+        hypotf(v[0]-dv[0], v[2]-dv[2]) <= 0.12f * fabsf(speed)) {
+      loop.root = node;
+      loop.dx = offset[0];
+      loop.dz = offset[2];
+      offset[0] = offset[2] = 0;
+      break;
+    }
+  }
+}
+
+void ozz_bridge_align_loop(GltfModel *model, float time, float dt, bool wrapped) {
+  LoopState &loop = g_ctx.loop;
+  if (model != g_ctx.model || loop.length <= 0) return;
+  const float phase = loop.speed > 0 ? time : loop.length - time;
+  if (loop.seam.active) {
+    if (wrapped) loop.seam.blend_time = phase / fabsf(loop.speed);
+    else loop.seam.blend_time += fmaxf(0, dt);
+  }
+  if (loop.root < 0) return;
+  const float u = clampf(phase / loop.length, 0, 1);
+  const float r = 1-u;
+  const float weight = r*r*r*(1+3*u+6*u*u);
+  GltfNode &root = model->nodes[loop.root];
+  root.translation[0] += weight * loop.dx;
+  root.translation[2] += weight * loop.dz;
 }
 
 void ozz_bridge_blend_start(int from_index, float from_time, int to_index,
@@ -770,7 +844,8 @@ void ozz_bridge_blend_start(int from_index, float from_time, int to_index,
   (void)from_index; (void)from_time;
   if (!g_ctx.model || !g_ctx.skeleton) return;
   std::vector<PoseTransform> source = transition_source(g_ctx.model);
-  begin_transition(source, g_ctx.velocity, to_index, to_time, duration, speed);
+  g_ctx.loop = LoopState{};
+  begin_transition(g_ctx.blend, source, g_ctx.velocity, to_index, to_time, duration, speed);
 }
 
 bool ozz_bridge_blend_tick(GltfModel *model, float dt, float target_time) {
@@ -779,22 +854,22 @@ bool ozz_bridge_blend_tick(GltfModel *model, float dt, float target_time) {
     g_ctx.blend.active = false;
     return false;
   }
+  ozz_bridge_align_loop(model, target_time, dt, false);
   return ozz_bridge_blend_apply(model, dt);
 }
 
-bool ozz_bridge_blend_apply(GltfModel *model, float dt) {
-  if (!model || model != g_ctx.model || !g_ctx.blend.active) return false;
-  g_ctx.blend.blend_time += fmaxf(0, dt);
-  if (g_ctx.blend.blend_time + 1e-6f >= g_ctx.blend.blend_duration) {
-    g_ctx.blend.active = false;
+static bool apply_transition(GltfModel *model, BlendState &blend) {
+  if (!blend.active) return false;
+  if (blend.blend_time + 1e-6f >= blend.blend_duration) {
+    blend.active = false;
     return false;
   }
   for (size_t j=0;j<g_ctx.joint_to_gltf_node.size();j++) {
     GltfNode &node = model->nodes[g_ctx.joint_to_gltf_node[j]];
     if (node.is_spring_bone) continue;
     PoseTransform target = node_pose(node), output;
-    pose_transition_sample(&g_ctx.transitions[j], &target, g_ctx.blend.blend_time,
-                           g_ctx.transition_durations[j], &output);
+    pose_transition_sample(&blend.transitions[j], &target, blend.blend_time,
+                           blend.durations[j], &output);
     memcpy(node.translation, output.translation, sizeof(output.translation));
     memcpy(node.rotation, output.rotation, sizeof(output.rotation));
     memcpy(node.scale, output.scale, sizeof(output.scale));
@@ -802,7 +877,17 @@ bool ozz_bridge_blend_apply(GltfModel *model, float dt) {
   return true;
 }
 
-void ozz_bridge_blend_cancel(void) { g_ctx.blend.active = false; }
+bool ozz_bridge_blend_apply(GltfModel *model, float dt) {
+  if (!model || model != g_ctx.model) return false;
+  const bool seam = apply_transition(model, g_ctx.loop.seam);
+  if (g_ctx.blend.active) g_ctx.blend.blend_time += fmaxf(0, dt);
+  return apply_transition(model, g_ctx.blend) || seam;
+}
+
+void ozz_bridge_blend_cancel(void) {
+  g_ctx.blend.active = false;
+  g_ctx.loop = LoopState{};
+}
 bool ozz_bridge_blend_active(void) { return g_ctx.blend.active; }
 int ozz_bridge_blend_target(void) { return g_ctx.blend.active ? g_ctx.blend.to_anim : -1; }
 float ozz_bridge_blend_ratio(void) {
@@ -832,7 +917,9 @@ bool ozz_bridge_blend_from_snapshot(int to_index, float to_time, float duration,
     ozz_bridge_snapshot_invalidate();
     return false;
   }
-  bool result = begin_transition(g_snapshot_pose, g_snapshot_velocity, to_index, to_time, duration, speed);
+  g_ctx.loop = LoopState{};
+  bool result = begin_transition(g_ctx.blend, g_snapshot_pose, g_snapshot_velocity,
+                                 to_index, to_time, duration, speed);
   ozz_bridge_snapshot_invalidate();
   return result;
 }

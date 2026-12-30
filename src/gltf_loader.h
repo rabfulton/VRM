@@ -173,6 +173,9 @@ typedef struct {
   float duration;
   uint8_t *node_mask; /* Per-node mask of animated paths */
   int node_mask_count;
+  bool align_floor; /* Imported VRMA with unscaled hips translation. */
+  int floor_node; /* Hips, or -1 when no correction applies. */
+  float floor_shift[3]; /* Constant translation in hips-parent space. */
 } GltfAnimation;
 
 /* Spring bone collider (supports sphere and capsule per spec) */

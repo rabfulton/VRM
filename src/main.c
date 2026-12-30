@@ -43,7 +43,7 @@ typedef struct {
   struct timespec modified;
   off_t size;
   float correction[4];
-  bool neutral_facing;
+  bool neutral_facing, floor_contact;
   GltfBounds bounds;
   bool valid;
 } ClipBoundsCache;
@@ -166,8 +166,7 @@ static void apply_animation_metadata(const AnimConfig *cfg) {
   app.animation_idle = cfg->has_is_idle && cfg->is_idle;
   app.animation_exit = cfg->has_is_exit && cfg->is_exit;
   bool allowed=!cfg->has_floor_contact || cfg->floor_contact;
-  if (app.animator.foot_lock.clip_allowed!=allowed) foot_lock_reset(&app.animator.foot_lock);
-  app.animator.foot_lock.clip_allowed=allowed;
+  animator_set_floor_contact(&app.animator,allowed);
 }
 
 /* Optional readback diagnostic for clipping regressions; not part of the frame loop. */
@@ -427,6 +426,7 @@ static void refit_animation_window(void) {
     ClipBoundsCache *candidate = &app.bounds_cache[i];
     if (candidate->valid && strcmp(candidate->path,app.current_anim_path)==0 &&
         candidate->neutral_facing==app.animation_neutral_facing &&
+        candidate->floor_contact==app.animator.foot_lock.clip_allowed &&
         candidate->size==info.st_size && candidate->modified.tv_sec==info.st_mtim.tv_sec &&
         candidate->modified.tv_nsec==info.st_mtim.tv_nsec &&
         memcmp(candidate->correction,app.model.anim_global_correction,sizeof(candidate->correction))==0) {
@@ -444,6 +444,7 @@ static void refit_animation_window(void) {
       snprintf(entry->path,sizeof(entry->path),"%s",app.current_anim_path);
       entry->modified = info.st_mtim; entry->size = info.st_size;
       entry->neutral_facing = app.animation_neutral_facing;
+      entry->floor_contact = app.animator.foot_lock.clip_allowed;
       memcpy(entry->correction,app.model.anim_global_correction,sizeof(entry->correction));
       entry->bounds = app.clip_bounds; entry->valid = true;
     }
@@ -491,12 +492,7 @@ static void update_anim_correction_mode(int mode) {
 }
 
 static void rebuild_ozz_after_correction_change(bool keep_snapshot) {
-  (void)keep_snapshot;
-#ifdef VRM_USE_OZZ
-  if (animator_get_use_ozz(&app.animator)) {
-    animator_rebuild_ozz(&app.animator, keep_snapshot);
-  }
-#endif
+  animator_rebuild_ozz(&app.animator, keep_snapshot);
 }
 
 /* Base64 decoder helper */
@@ -913,7 +909,10 @@ static void on_ipc_command(const char *action, void *params, int id,
     if (!anim_config_load(app.current_anim_path, &cfg)) {
       ipc_respond(&app.ipc, id, false, "Could not read animation config"); return;
     }
+    bool previous_contact=app.animator.foot_lock.clip_allowed;
     apply_animation_metadata(&cfg);
+    if (app.auto_resize && previous_contact!=app.animator.foot_lock.clip_allowed)
+      refit_animation_window();
     ipc_respond(&app.ipc, id, true, NULL);
   } else if (strcmp(action, "set_playback") == 0) {
     cJSON *speed = cJSON_GetObjectItem(json, "speed");
@@ -1161,7 +1160,7 @@ static void on_ipc_command(const char *action, void *params, int id,
       snprintf(app.current_anim_path, sizeof(app.current_anim_path), "%s",
                path->valuestring);
       app.has_current_anim = true;
-      g_anim_seam_blend_time_default = 0.15f;
+      g_anim_seam_blend_time_default = ANIM_DEFAULT_SEAM_SECONDS;
       AnimConfig cfg = {0};
       if (anim_config_load(app.current_anim_path, &cfg)) {
         if (cfg.has_anim_seam_blend_time)

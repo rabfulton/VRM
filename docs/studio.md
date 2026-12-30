@@ -124,7 +124,8 @@ runtime preserves its current model, playback and behaviour state.
   it; an automatic idle switches to another enabled idle when one is available.
   Explicit manual previews remain playable independently of that setting.
   Selection follows the animation actually loaded. **⋯** also edits looping,
-  startup/idle flags, start/end poses and floor foot locking; see [animation properties](animation-properties.md).
+  startup/idle flags, start/end poses, floor alignment and foot locking.
+  See [animation properties](animation-properties.md).
   **Resume idle** returns control to the automatic idle chain after manual testing.
 - Playback: play/pause, seek, speed, loop and internal clip selection for multi-clip files.
 - Behaviours: automatic blink switch/rate/duration, automatic lip sync, audio playback/cancel,

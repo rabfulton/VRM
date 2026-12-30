@@ -44,7 +44,7 @@ def initial_state() -> dict:
                 lip_sync=True, correction=0, expressions=[], clips=[],
                 spring=dict(stiffness=1.0, drag=1.0, gravity=1.0, cloth_mode=False,
                             cloth_stiffness=0.35, cloth_drag=1.2, cloth_gravity=1.0, cloth_taper=0.6),
-                blend=dict(duration=0.45, seam=0.15, groups=[1.0]*9, active=False, progress=0),
+                blend=dict(duration=0.45, seam=0.45, groups=[1.0]*9, active=False, progress=0),
                 physics=dict(garment_collisions=True, garment_chains=0, arm_colliders=0, generated_arm_colliders=0, contacts=0, unresolved_contacts=0, max_penetration=0, garment_arm_penetration=0, steps=0, dropped_time=0),
                 foot_lock=dict(enabled=True, supported=0, pelvis_offset=0,
                                left=dict(supported=False, planted=False, weight=0, error=0),

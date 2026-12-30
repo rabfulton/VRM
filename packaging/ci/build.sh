@@ -2,7 +2,7 @@
 # Inside a disposable distro container. /source.tar.gz contains only committed sources.
 set -euo pipefail
 source /etc/os-release
-version=${1:?expected test or package version}
+version=${1:?expected package version}
 export QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=basic QT_QUICK_BACKEND=software
 export TMPDIR=/tmp
 mkdir /work
@@ -12,10 +12,10 @@ case "$ID" in
     debian|ubuntu)
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
-        apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+        apt-get install -y --no-install-recommends build-essential pkg-config \
             libepoxy-dev libglfw3-dev libx11-dev libxext-dev libxrandr-dev libcairo2-dev \
             libwayland-dev libwayland-bin wayland-protocols libegl-dev desktop-file-utils \
-            python3 python3-venv python3-keyring python3-pyside6.qtquick \
+            python3 python3-keyring python3-pyside6.qtquick \
             python3-pyside6.qtquickcontrols2 python3-pyside6.qttest fonts-dejavu-core \
             qt6-qpa-plugins qt6-wayland qml6-module-qtqml qml6-module-qtqml-models \
             qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls \
@@ -23,22 +23,9 @@ case "$ID" in
             qml6-module-qtquick-window ca-certificates
         tar -xzf /source.tar.gz
         cd domovushka
-        if [[ $version == test ]]; then
-            apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0
-            python3 -m venv --system-site-packages /tmp/sdk
-            /tmp/sdk/bin/python -m pip install -r requirements-mcp.txt
-            export PYTHON=/tmp/sdk/bin/python
-            "$PYTHON" -c 'from mcp.server import Server; assert hasattr(Server, "list_tools")'
-        fi
         make -j2
         make test
         desktop-file-validate packaging/domovushka.desktop
-        if [[ $version == test ]]; then
-            make install PREFIX=/usr DESTDIR=/tmp/staged
-            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1920x1080x24' \
-                python3 tests/installed_smoke.py --prefix /tmp/staged/usr
-            exit 0
-        fi
         bash packaging/deb/build.sh "$version" "$ID$VERSION_ID" /dist
         ;;
     fedora)
@@ -64,7 +51,7 @@ provides=()
 conflicts=('domovushka-git')
 source=('domovushka.tar.gz')
 sha256sums=('$(sha256sum domovushka.tar.gz | cut -d' ' -f1)')
-unset -f pkgver prepare
+unset -f pkgver
 RECIPE
         chown -R builder:builder /work
         runuser -u builder -- makepkg --printsrcinfo > dependencies

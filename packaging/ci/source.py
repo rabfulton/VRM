@@ -1,4 +1,4 @@
-"""Create a release archive of HEAD plus the exact ozz gitlink, without local files."""
+"""Create a release archive of HEAD without local or ignored files."""
 import re
 import subprocess
 import sys
@@ -17,20 +17,11 @@ def version(tag, commit):
 
 
 def archive(destination, tag):
-    def revision(ref):
-        return subprocess.check_output(['git', 'rev-parse', '--verify', ref], text=True).strip()
-
-    commit = revision('HEAD')
+    commit = subprocess.check_output(['git', 'rev-parse', '--verify', 'HEAD'], text=True).strip()
     release = version(tag, commit)
-    module = 'deps/ozz-animation'
-    pinned = revision(f'{commit}:{module}')
     with tempfile.TemporaryDirectory() as work:
         main = Path(work) / 'main.tar'
-        ozz = Path(work) / 'ozz.tar'
         subprocess.run(['git', 'archive', '--prefix=domovushka/', '-o', main, commit], check=True)
-        subprocess.run(['git', '-C', module, 'archive', f'--prefix=domovushka/{module}/',
-                        '-o', ozz, pinned], check=True)
-        subprocess.run(['tar', '--concatenate', '--file', main, ozz], check=True)
         with destination.open('wb') as output:
             subprocess.run(['gzip', '-n', '-c', main], stdout=output, check=True)
     return release

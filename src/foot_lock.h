@@ -28,6 +28,9 @@ void foot_lock_set_model(FootLock *lock, GltfModel *model);
 void foot_lock_reset(FootLock *lock);
 void foot_lock_new_clip(FootLock *lock);
 void foot_lock_reset_reference(FootLock *lock);
+/* Convert a vertical model-space displacement into a local hips translation. */
+bool foot_lock_pelvis_delta(const FootLock *lock, const GltfModel *model,
+                            float height, float delta[3]);
 /* Observe the unblended target pose; apply after transition corrections. */
 void foot_lock_observe(FootLock *lock, GltfModel *model, float dt);
 void foot_lock_apply(FootLock *lock, GltfModel *model, float dt);

@@ -1,6 +1,6 @@
 # Maintainer: Robert Fulton (rabfulton on AUR)
 pkgname=domovushka-git
-pkgver=r62.cae3bf2
+pkgver=r63.6d9ecc0
 pkgrel=1
 pkgdesc='Animated desktop companion with a VRM renderer, Qt Quick Studio, chat and local speech'
 arch=('x86_64')
@@ -12,7 +12,7 @@ depends=('glibc' 'libgcc' 'libstdc++' 'libepoxy' 'glfw' 'libx11' 'libxext'
          'wayland>=1.22' 'libglvnd' 'cairo' 'alsa-lib' 'libpulse'
          'python>=3.10' 'pyside6>=6.7' 'qt6-base' 'qt6-declarative' 'qt6-wayland'
          'python-keyring>=25')
-makedepends=('git' 'cmake' 'wayland-protocols')
+makedepends=('git' 'wayland-protocols')
 checkdepends=('desktop-file-utils' 'ttf-dejavu')
 optdepends=('vulkan-icd-loader: local speech with Vulkan (also requires your GPU driver)'
             'python-mcp<2: external-agent MCP stdio server (requires SDK 1.26 or newer in the 1.x series)'
@@ -21,20 +21,12 @@ optdepends=('vulkan-icd-loader: local speech with Vulkan (also requires your GPU
             'jack: optional JACK audio backend')
 provides=('domovushka')
 conflicts=('domovushka')
-source=('domovushka::git+https://github.com/rabfulton/VRM.git'
-        'ozz-animation::git+https://github.com/guillaumeblanc/ozz-animation.git')
-sha256sums=('SKIP' 'SKIP')
+source=('domovushka::git+https://github.com/rabfulton/VRM.git')
+sha256sums=('SKIP')
 
 pkgver() {
     cd domovushka
     printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-}
-
-prepare() {
-    cd domovushka
-    git submodule init
-    git config submodule.deps/ozz-animation.url "$srcdir/ozz-animation"
-    git -c protocol.file.allow=always submodule update deps/ozz-animation
 }
 
 build() {

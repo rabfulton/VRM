@@ -38,7 +38,7 @@ sudo pacman -U build/packages/domovushka-git-r*.pkg.tar.zst
 domovushka --studio
 ```
 
-This needs `base-devel` and initialized ozz sources. Copy the main package to
+This needs `base-devel`. Copy the main package to
 other up-to-date x86_64 Arch machines and install with `pacman -U`. Speech engines
 and models remain optional downloads. The [PKGBUILD](packaging/arch/PKGBUILD)
 builds both native Wayland and X11 support. See [packaging and user file locations](docs/packaging.md)
@@ -46,13 +46,13 @@ for dependencies, migration, staged installs and direct makepkg builds.
 
 ## Build and launch
 
-Requires a C11/C++20 toolchain, GNU Make 4.3+, CMake, pkg-config, and development
+Requires a C11/C++20 toolchain, GNU Make 4.3+, pkg-config, and development
 packages for libepoxy, GLFW, X11 and Xext, plus wayland-client, wayland-egl,
 EGL, Cairo and wayland-protocols for the native backend. Python 3.10+, PySide6 and keyring are
 needed for Studio and chat. The renderer itself has no Qt dependency.
 
 ```sh
-git clone --recurse-submodules https://github.com/rabfulton/VRM.git
+git clone https://github.com/rabfulton/VRM.git
 cd VRM
 make -j4
 python3 -m venv .venv
@@ -61,9 +61,8 @@ python3 -m pip install -r requirements-gui.txt
 ./domovushka --studio
 ```
 
-For an existing clone, initialize dependencies with
-`git submodule update --init --recursive` before building. The retained submodule
-is ozz-animation; other runtime libraries are vendored under `deps/`.
+Runtime C/C++ libraries (including the used ozz-animation base and animation
+runtime/offline sources) are vendored under `deps/`.
 
 The [starter pack](assets/starter/README.md) includes Vespa (MIT), Sendagaya Shibu
 and a fox (CC0), 14 humanoid motions and seven fox animations. Open

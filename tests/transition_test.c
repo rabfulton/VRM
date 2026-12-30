@@ -73,6 +73,21 @@ int main(void) {
     sv=(PoseVelocity){0};tv=(PoseVelocity){0};
     pose_transition_init(&transition,&source,&sv,&target,&tv);
     for(int i=0;i<3;i++)close_value(transition.offset.rotation[i],0,1e-5f);
+
+    /* Cutting a fast spin to a stationary target cannot throw the limb
+     * far beyond either endpoint, even with a long transition. */
+    source=target=identity();
+    sv.translation[0]=3;sv.translation[2]=4;sv.rotation[1]=18;
+    pose_transition_init(&transition,&source,&sv,&target,&tv);
+    pose_transition_sample(&transition,&target,h,1,&out);
+    pose_velocity(&source,&out,h,&measured);
+    close_value(measured.translation[2],4,0.01f);
+    close_value(measured.rotation[1],18,0.01f);
+    for(int i=0;i<=100;i++) {
+        pose_transition_sample(&transition,&target,i/100.0f,1,&out);
+        assert(hypotf(out.translation[0],out.translation[2])<=0.05f);
+        assert(fabsf(out.rotation[1])<=sinf(0.25f/2));
+    }
     puts("Transition tests passed: endpoints, velocity continuity, quaternion normalization and sign invariance");
     return 0;
 }

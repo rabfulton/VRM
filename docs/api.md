@@ -197,7 +197,9 @@ See [profiles and defaults](physics.md).
 ### Animation Looping
 
 #### set_seam_blend
-Set the loop seam crossfade duration (seconds) used when forced-looping a non-loopable clip (0 disables).
+Set the base duration of [loop seam smoothing](motion.md#loop-seams) in seconds.
+The default is 0.45. Zero disables smoothing and horizontal alignment on the
+next wrap. Repeat permissions still apply.
 ```json
 {"action": "set_seam_blend", "duration": 0.15}
 ```
@@ -529,8 +531,9 @@ or reloading the asset. Returns an error if no animation is loaded or its config
 cannot be read. Disallowing repeats stops further loops after the current pass.
 Studio coordinates startup/idle behaviours; see [animation properties](animation-properties.md).
 
-`floor_contact=0|1` permits/releases flat-floor foot locking per clip, independently
-of the user's global switch. `foot_lock.clip_allowed` reports this policy while
+`floor_contact=0` disables [floor alignment](foot-planting.md#matching-floor-heights-across-clips)
+and foot locking for this clip. The default `1` permits alignment even if global
+foot locking is off. `foot_lock.clip_allowed` reports this policy while
 `foot_lock.enabled` remains the user preference. Contact-policy changes release old
 anchors. Studio also reads `entry_pose`/`exit_pose` (`standing`, `sitting`, `lying`,
 `crouching`) and routes automatic cues through available one-shot transitions.

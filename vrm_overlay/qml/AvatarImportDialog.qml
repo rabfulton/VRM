@@ -50,16 +50,14 @@ Dialog {
         id: removeConfirm
         objectName: "removeAvatarConfirmDialog"
         parent: Overlay.overlay
-        x: (parent.width-width)/2
-        y: (parent.height-height)/2
-        width: Math.min(460,parent.width-40)
+        anchors.centerIn: parent
+        width: Math.min(460, parent.width - 40)
         modal: true
         title: "Remove imported avatar?"
-        contentItem: Item {
-            implicitHeight: removalMessage.implicitHeight
+        contentItem: ColumnLayout {
             Label {
                 id: removalMessage
-                width: removeConfirm.availableWidth
+                Layout.fillWidth: true
                 text: "Remove “" + dialog.removeName + "” from My avatars and delete its imported files?\n\nYour original file is kept. An active avatar will be replaced by the bundled avatar when available."
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap

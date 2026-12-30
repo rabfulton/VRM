@@ -105,7 +105,7 @@ def main():
     for name, source in [('cglm.txt', 'deps/cglm/LICENSE'), ('ozz-animation.txt', 'deps/ozz-animation/LICENSE.md'),
                          ('starter-CC0.txt', 'assets/starter/CC0-1.0.txt')]:
         if name == 'ozz-animation.txt' and not (ROOT / source).exists():
-            continue  # USE_OZZ=0 can be installed without an initialized submodule.
+            continue
         copy(ROOT / source, licences / name)
     cjson = (ROOT / 'deps/cjson/cJSON.c').read_text().split('*/', 1)[0] + '*/\n'
     write(cjson, licences / 'cJSON.txt')

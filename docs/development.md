@@ -1,12 +1,12 @@
 # Development and testing
 
-Start with the [build instructions](../README.md). Keep ozz-animation initialized
-through `.gitmodules`; the other runtime libraries are vendored. The default
+Start with the [build instructions](../README.md). Runtime C/C++ libraries
+(including the used ozz-animation sources) are vendored under `deps/`. The default
 combined build needs the X11 and Wayland development dependencies listed in the
 README. Backend-specific builds omit the other backend's direct dependencies.
 Arch install/package builds are documented in the [packaging guide](packaging.md).
 `scripts/build_arch_package.py` tests the current working tree through the same
-PKGBUILD. GitHub Actions builds are planned for later.
+PKGBUILD.
 
 ## Source and local data
 
