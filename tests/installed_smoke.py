@@ -74,7 +74,7 @@ def main():
                 wait(lambda: bridge.connected and bridge.state['model_loaded'] and bridge.state['playing'], timeout=60)
                 assert bridge.state['window_backend'] == args.backend, bridge.state
                 assert Path(bridge.state['model_path']) == prefix / 'share/domovushka/assets/starter/models/vespa.vrm'
-                assert engine.rootObjects()[0].isVisible() == (run == 0), 'Studio should open only on first launch'
+                assert engine.rootObjects()[0].isVisible() == (run == 0), 'Studio should remember closed state on next launch'
                 bounds = request(dict(action='get_frame_bounds'), 'Installed pixels')['data']
                 pixels = bounds['visible_pixels']
                 assert pixels > 100, bounds
@@ -85,6 +85,7 @@ def main():
                     expected_floating = not bridge.state['always_on_top']
                     request(dict(action='set_render', always_on_top=expected_floating), 'Remember floating')
                     assert f'always_on_top={int(expected_floating)}' in settings_path().read_text()
+                    bridge.hideStudio()
                 else:
                     assert bridge.state['always_on_top'] == expected_floating
                     assert load_access_properties(edited)['llm_enabled']

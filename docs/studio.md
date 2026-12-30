@@ -34,9 +34,9 @@ avatars and matching libraries. On first launch, Studio opens with Vespa.
 An explicit `--model`, a saved selection or a checkout's local `test.vrm` takes
 precedence over the bundled default, in that order.
 A new renderer loads the selected model, plays a configured startup once,
-then transitions to an idle and enables blinking. Once an avatar has been saved,
-Studio starts hidden. Pass `--studio` to show it immediately. Missing assets
-or errors open it automatically.
+then transitions to an idle and enables blinking. Later launches remember
+whether Studio was open when the application last exited. Pass `--studio` to
+show it immediately. Missing assets or errors open it automatically.
 Closing Studio or chat hides that window while the controller keeps running.
 Right-click the avatar for the [radial gem menu](gem-menu.md): **Talk to me**, **Studio**, **Move**, **Colours**, **Always on top**,
 or choose **Quit** to stop

@@ -23,7 +23,7 @@
     },
     "Vespa": {
       "path": "models/vespa.vrm",
-      "sha256": "ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c",
+      "sha256": "ab9aa68886bd776b843f99f6166244ab293e0d3739f9175a7d2650f54e1c8c72",
       "license": "MIT",
       "base": "Anime"
     }
@@ -337,8 +337,8 @@
     },
     "models/vespa.vrm": {
       "source": "Vespa",
-      "sha256": "ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c",
-      "bytes": 20486080
+      "sha256": "ab9aa68886bd776b843f99f6166244ab293e0d3739f9175a7d2650f54e1c8c72",
+      "bytes": 20486064
     },
     "VESPA-LICENSE.txt": {
       "source": "Vespa",

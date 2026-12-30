@@ -78,7 +78,8 @@ local copies and third-party notices. Do not add generated binaries or objects.
   `visibility.py` owns hide/exit/summon/entrance across UI and MCP. Shortcut helpers
   in `qt_shortcut.py` / `visibility_shortcut.py` own Xorg grabs or temporary
   Hyprland bindings; never overwrite existing compositor bindings/configuration.
-  First launch opens Studio with Vespa. Later launches start with Studio hidden.
+  First launch opens Studio with Vespa. Later launches remember whether Studio
+  was open when the application last exited.
   Closing a window keeps the background controller alive.
   Overlay right-click requests open the independent QML menu; explicit Quit stops
   the companion. Automatically owned idles rotate; manual playback/pause cancels

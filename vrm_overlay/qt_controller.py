@@ -125,8 +125,15 @@ class Controller(QObject):
         self._studio_request_seq = None
         self._visibility_request_seq = None
         self._overlay_menu_input = None
-        # _start_avatar saves the selection, including the initial default.
-        self._studio_visible = show_studio or (not attach and not self._settings.contains('model'))
+        # Remember whether Studio was open on exit; first launch opens Studio.
+        if show_studio:
+            self._studio_visible = True
+        elif attach:
+            self._studio_visible = False
+        elif self._settings.contains('studio/visible'):
+            self._studio_visible = bool(self._settings.value('studio/visible', False, type=bool))
+        else:
+            self._studio_visible = not self._settings.contains('model')
         self._quitting = False
         self._closing = False
         self._deadline = 0
@@ -257,22 +264,31 @@ class Controller(QObject):
         if self._overlay_menu_input:self._overlay_menu_input.close()
         self._overlay_menu_input = OverlayMenuInput(window)
 
+    def _set_studio_visible(self, visible, *, remember=True):
+        self._studio_visible = bool(visible)
+        if remember and not self._attach:
+            self._settings.setValue('studio/visible', self._studio_visible)
+            self._settings.sync()
+        self.changed.emit()
+        if self._studio_visible:
+            self.studioRequested.emit()
+
     @Slot()
     def showStudio(self):
-        self._studio_visible = True
-        self.changed.emit()
-        self.studioRequested.emit()
+        self._set_studio_visible(True)
 
     @Slot()
     def hideStudio(self):
-        self._studio_visible = False
-        self.changed.emit()
+        self._set_studio_visible(False)
 
     @Slot()
     def quitApplication(self):
         if self._quitting:
             return
         self._quitting = True
+        if not self._attach:
+            self._settings.setValue('studio/visible', self._studio_visible)
+            self._settings.sync()
         self._invalidate_motion()
         self._chat.stop()
         self._speech.stop()
@@ -296,8 +312,7 @@ class Controller(QObject):
     def _fail(self, message):
         self._error = message
         self._log(message)
-        self.changed.emit()
-        self.showStudio()
+        self._set_studio_visible(True, remember=False)
 
     @Slot()
     def clearError(self):
@@ -1026,6 +1041,8 @@ class Controller(QObject):
             self.scanAnimations()
         self._settings.setValue("model", path)
         self._settings.setValue("animations", self._folder)
+        if not self._attach:
+            self._settings.setValue("studio/visible", self._studio_visible)
         startup = next((f for f in self._files if f['enabled'] and f["startup"] and not f.get('is_exit') and not f.get("config_error")), None)
         entry = startup or self._choose_idle('standing')
         commands = [{"action": "load", "path": path, "defer_show": entry is not None}]

@@ -58,7 +58,7 @@ def project_assets(store, provenance):
     # The finished VRM is the source asset, including its rig, textures and licence.
     model = 'models/vespa.vrm'
     data = (ROOT/'assets/starter'/model).read_bytes()
-    digest = 'ab7b886c0e2932608ee53c25b28d008e0f9d85f1e6acf341506a7f86681d867c'
+    digest = 'ab9aa68886bd776b843f99f6166244ab293e0d3739f9175a7d2650f54e1c8c72'
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError('Source hash mismatch: Vespa')
     provenance['Vespa'] = dict(path=model, sha256=digest, license='MIT', base='Anime')
